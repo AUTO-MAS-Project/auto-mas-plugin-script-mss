@@ -33,14 +33,14 @@ from auto_mas_core.host.models_schema import (
     MaaFWShellInstanceItem,
 )
 from auto_mas_core.host.utils import get_logger
-from maafw_adapter_kit.owner_entry import record_payload
-from maafw_adapter_kit.services import (
+from maafw_interface.host.owner_entry import record_payload
+from maafw_interface.host.services import (
     PROJECT_CONTEXT,
     PROJECT_VIEW_ENSURE,
     project_context_request,
     view_ensure_request,
 )
-from maafw_adapter_kit.snapshot_privacy import (
+from maafw_interface.host.snapshot_privacy import (
     masked_global_inputs,
     public_queue_snapshot,
 )
@@ -54,7 +54,7 @@ from maafw_interface.interface.task_config import (
     normalize_global_options,
     normalize_snapshot,
 )
-from maafw_native.layout import view_dir
+from maafw_interface.native.layout import view_dir
 
 from .api_reply import MaaFWApiReply
 from .config import MSSConfig, MSSUserConfig

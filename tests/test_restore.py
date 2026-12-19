@@ -6,7 +6,11 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from maafw_adapter_kit.services import PROJECT_RUN_RELEASE, PROJECT_RUN_RESERVE, Reply
+from maafw_interface.host.services import (
+    PROJECT_RUN_RELEASE,
+    PROJECT_RUN_RESERVE,
+    Reply,
+)
 
 from mss_adapter import restore
 
@@ -21,10 +25,10 @@ async def test_repeated_cancel_does_not_release_project_before_restore_finishes(
 
     async def call(operation, request):
         if operation == PROJECT_RUN_RESERVE:
-            assert request == {"script_id": ctx.script_id}
-            return Reply(ok=True, data={"key": "reservation"})
+            assert request == {"script_id": ctx.script_id, "purpose": "restore"}
+            return Reply(ok=True, data={"reservation_id": "reservation"})
         assert operation == PROJECT_RUN_RELEASE
-        assert request == {"key": "reservation"}
+        assert request == {"reservation_id": "reservation"}
         order.append("release")
         return Reply(ok=True)
 
