@@ -18,8 +18,11 @@ from auto_mas_core import (
     TaskMode,
 )
 from fastapi import APIRouter
-from maafw_adapter_kit.config_signals import bind_config_signals, require_config_signals
-from maafw_adapter_kit.owner_entry import OwnerServiceMixin, owner_provides
+from maafw_interface.host.config_signals import (
+    bind_config_signals,
+    require_config_signals,
+)
+from maafw_interface.host.owner_entry import OwnerServiceMixin, owner_provides
 
 from . import hooks as _hooks
 from . import owner as _owner
@@ -27,7 +30,7 @@ from .config import MSSConfig, MSSPlanConfig, MSSUserConfig
 from .expander import MSSExpander, prefetch_check, running_count
 from .panel_api import router as panel_router
 from .restore import RESTORE_POOLS
-from .services import PLUGIN_ID, REQUIRES, SLOT, client
+from .services import PLUGIN_ID, SLOT, client
 
 # 宿主还内置 MSS 时，同名类型会冲突（add_type 直接抛错）：拒绝加载，提示换到让位分支。
 _builtin = (
@@ -48,8 +51,28 @@ router.include_router(
 
 class Plugin(OwnerServiceMixin, ScriptAdapterPlugin):
     script_type_key = "MSS"
-    requires = REQUIRES
-    wants = ()
+    wants = ("obs.save_replay",)
+    requires = (
+        "maafw.project.v2.context",
+        "maafw.project.v2.open",
+        "maafw.project.v2.reserve",
+        "maafw.project.v2.release",
+        "maafw.project.v2.ensure_view",
+        "maafw.project.v2.cloned",
+        "maafw.project.v2.removed",
+        "maafw.project.v2.confirm",
+        "maafw.project.v2.repair",
+        "maafw.project.v2.finish",
+        "maafw.update.v2.discover",
+        "maafw.update.v2.apply",
+        "maafw.runtime.v2.check",
+        "maafw.run.v2.pretask",
+        "maafw.run.v2.plan",
+        "maafw.run.v2.finish",
+        "maafw.job.v2.poll",
+        "maafw.job.v2.stop",
+        "maafw.job.v2.close",
+    )
     provides_services = owner_provides(_owner.MSS_OWNER)
     owner_entry = _owner.OWNER
     api_router = router

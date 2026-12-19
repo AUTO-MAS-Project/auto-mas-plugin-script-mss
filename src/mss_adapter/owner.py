@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from maafw_adapter_kit.owner_entry import ConfigOwner, owner_service_prefix
+from maafw_interface.host.owner_entry import ConfigOwner, owner_service_prefix
 from maafw_interface.interface.plan_rules import EMPTY_PLAN_RULES
 
 from .rules import TYPE_KEY, is_mss_project

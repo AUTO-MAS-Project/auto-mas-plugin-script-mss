@@ -15,17 +15,13 @@ keywords = [
   "auto-mas-plugin",
   "auto-mas-id:mss_adapter",
 ]
-# 直接导入两块库与专项共用库，写次版本上限；三块服务插件（agent 环境、运行、项目更新）只经服务调用、不导入它们的模块，只写下限。
+# 直接导入 interface 库。运行、更新和环境管理只通过项目服务调用。
 # 配置订阅和账号保存分别使用宿主的集合信号与显式补丁接口。
 # 原生面板使用 beta.2 宿主注入的 usePanel。
 dependencies = [
-  "auto-mas-core==5.10.0b2.dev4",
-  "auto-mas-maafw-interface>=0.3.2,<0.4",
-  "auto-mas-maafw-native>=0.3.1,<0.4",
-  "auto-mas-maafw-adapter-kit>=0.4.0,<0.5",
-  "auto-mas-maafw-agent-env>=0.4.0,<0.5",
-  "auto-mas-maafw-runner>=0.4.0,<0.5",
-  "auto-mas-maafw-project-update>=0.4.0,<0.5",
+  "auto-mas-core==5.10.0b2.dev6",
+  "auto-mas-maafw-interface==0.5.0",
+  "auto-mas-maafw-project-update==0.5.0",
 ]
 
 [project.urls]
@@ -54,4 +50,4 @@ ignore = ["F403", "F405"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["mss_adapter"]
-known-third-party = ["app", "auto_mas_core", "maafw_interface", "maafw_native", "maafw_agent_env", "maafw_runner", "maafw_project_update", "maafw_adapter_kit"]
+known-third-party = ["app", "auto_mas_core", "maafw_interface", "maafw_interface.native", "maafw_project_update.environment", "maafw_project_update.execution", "maafw_project_update", "maafw_interface.host"]
