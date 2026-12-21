@@ -11,6 +11,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 from auto_mas_core import (
     Config,
     ScriptAdapterPlugin,
@@ -22,7 +25,7 @@ from maafw_interface.host.config_signals import (
     bind_config_signals,
     require_config_signals,
 )
-from maafw_interface.host.owner_entry import OwnerServiceMixin, owner_provides
+from maafw_interface.host.owner_entry import OwnerServiceMixin
 
 from . import hooks as _hooks
 from . import owner as _owner
@@ -73,7 +76,17 @@ class Plugin(OwnerServiceMixin, ScriptAdapterPlugin):
         "maafw.job.v2.stop",
         "maafw.job.v2.close",
     )
-    provides_services = owner_provides(_owner.MSS_OWNER)
+    provides_services = {
+        "maafw.owner.mss_adapter.v1.list": "owner_list",
+        "maafw.owner.mss_adapter.v1.read": "owner_read",
+        "maafw.owner.mss_adapter.v1.check_source_path": "owner_check_source_path",
+        "maafw.owner.mss_adapter.v1.plan_rules": "owner_plan_rules",
+        "maafw.owner.mss_adapter.v1.project_mismatch": "owner_project_mismatch",
+        "maafw.owner.mss_adapter.v1.lock": "owner_lock",
+        "maafw.owner.mss_adapter.v1.unlock": "owner_unlock",
+        "maafw.owner.mss_adapter.v1.write": "owner_write",
+        "maafw.owner.mss_adapter.v1.project_ready": "owner_project_ready",
+    }
     owner_entry = _owner.OWNER
     api_router = router
     decl = ScriptTypeDecl(
@@ -89,6 +102,36 @@ class Plugin(OwnerServiceMixin, ScriptAdapterPlugin):
         first_account_mode="wizard",
         restore_pools=RESTORE_POOLS,
     )
+
+    # 契约生成器只解析当前包的签名，实际处理统一由公共库负责。
+    def owner_list(self, request: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        return super().owner_list(request)
+
+    def owner_read(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        return super().owner_read(request)
+
+    def owner_check_source_path(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        return super().owner_check_source_path(request)
+
+    def owner_plan_rules(
+        self, request: Mapping[str, Any] | None = None
+    ) -> dict[str, Any]:
+        return super().owner_plan_rules(request)
+
+    def owner_project_mismatch(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        return super().owner_project_mismatch(request)
+
+    async def owner_lock(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        return await super().owner_lock(request)
+
+    async def owner_unlock(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        return await super().owner_unlock(request)
+
+    async def owner_write(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        return await super().owner_write(request)
+
+    async def owner_project_ready(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        return await super().owner_project_ready(request)
 
     async def pre_enable(self) -> None:
         """挂关联集合：账号的计划表引用（``Info.PlanMode``）与 ``config_view.plan_slot`` 都经它取。"""

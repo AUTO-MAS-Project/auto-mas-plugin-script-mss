@@ -35,7 +35,7 @@ Issues = "https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-mss/issues"
 where = ["src"]
 
 [tool.setuptools.package-data]
-mss_adapter = ["py.typed", "ui/*", "ui/**/*", "i18n/*.json", "auto_mas_icon.png", "issue-report.json"]
+mss_adapter = ["py.typed", "api.pyi", "services.json", "ui/*", "ui/**/*", "i18n/*.json", "auto_mas_icon.png", "issue-report.json"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
@@ -47,6 +47,13 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I"]
 ignore = ["F403", "F405"]
+
+# 宿主生成的服务声明由 plugin_contracts.py check 逐字核对。
+[tool.ruff.lint.per-file-ignores]
+"src/mss_adapter/api.pyi" = ["I001", "F401"]
+
+[tool.ruff.format]
+exclude = ["src/mss_adapter/api.pyi"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["mss_adapter"]
