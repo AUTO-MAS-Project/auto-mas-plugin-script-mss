@@ -255,5 +255,6 @@
   "plugins.mss_adapter.config.Update.Source.tip": "バージョン確認には MirrorChyan を使います。既定のダウンロード元は GitHub です。MirrorChyan にはこのプロジェクトの CDK が必要で、失敗時もダウンロード元は切り替わりません。",
   "plugins.mss_adapter.config.Update.MirrorChyanCDK.tip": "MirrorChyan からダウンロードする場合に必須です。MAS 全体の CDK は使いません。",
   "plugins.mss_adapter.config.Update.ProxyAddress.tip": "プロジェクト更新と実行環境の導入に使用します。空欄なら全体のプロキシを使用します。host:port のみなら HTTP として扱います。",
-  "plugins.mss_adapter.user.config.info.Password.label": "パスワード"
+  "plugins.mss_adapter.user.config.info.Password.label": "パスワード",
+  "plugins.mss_adapter.panel.saveFailed": "変更を保存できませんでした。"
 }

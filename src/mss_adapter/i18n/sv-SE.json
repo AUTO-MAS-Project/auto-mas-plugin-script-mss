@@ -255,5 +255,6 @@
   "plugins.mss_adapter.config.Update.Source.tip": "Versioner kontrolleras via MirrorChyan. Hämtning sker normalt från GitHub. MirrorChyan kräver projektets CDK; källan byts inte om hämtningen misslyckas.",
   "plugins.mss_adapter.config.Update.MirrorChyanCDK.tip": "Krävs för att hämta från MirrorChyan. Den globala MAS-nyckeln används inte.",
   "plugins.mss_adapter.config.Update.ProxyAddress.tip": "Används för projektuppdateringar och installation av körmiljön. Lämna tomt för global proxy; host:port utan protokoll använder HTTP.",
-  "plugins.mss_adapter.user.config.info.Password.label": "Lösenord"
+  "plugins.mss_adapter.user.config.info.Password.label": "Lösenord",
+  "plugins.mss_adapter.panel.saveFailed": "Det gick inte att spara ändringarna."
 }

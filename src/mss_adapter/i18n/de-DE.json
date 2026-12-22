@@ -255,5 +255,6 @@
   "plugins.mss_adapter.config.Update.Source.tip": "Die Versionsprüfung erfolgt über MirrorChyan. Downloads erfolgen standardmäßig über GitHub. Für MirrorChyan wird der CDK dieses Projekts benötigt; bei Fehlern wird die Quelle nicht gewechselt.",
   "plugins.mss_adapter.config.Update.MirrorChyanCDK.tip": "Für Downloads von MirrorChyan erforderlich. Der globale MAS-CDK wird nicht verwendet.",
   "plugins.mss_adapter.config.Update.ProxyAddress.tip": "Für Projektupdates und die Installation der Laufzeitumgebung. Leer lassen, um den globalen Proxy zu verwenden. Bei host:port ohne Schema wird HTTP verwendet.",
-  "plugins.mss_adapter.user.config.info.Password.label": "Passwort"
+  "plugins.mss_adapter.user.config.info.Password.label": "Passwort",
+  "plugins.mss_adapter.panel.saveFailed": "Änderungen konnten nicht gespeichert werden."
 }

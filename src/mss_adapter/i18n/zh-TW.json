@@ -255,5 +255,6 @@
   "plugins.mss_adapter.config.Update.Source.tip": "版本檢查使用 Mirror 醬。預設從 GitHub 下載；選擇 Mirror 醬需要本專案的 CDK，失敗不會自動切換來源。",
   "plugins.mss_adapter.config.Update.MirrorChyanCDK.tip": "從 Mirror 醬下載時必填。不使用 MAS 的全域 CDK。",
   "plugins.mss_adapter.config.Update.ProxyAddress.tip": "用於專案更新與執行環境安裝。留空使用全域代理；僅填 host:port 時視為 HTTP。",
-  "plugins.mss_adapter.user.config.info.Password.label": "密碼"
+  "plugins.mss_adapter.user.config.info.Password.label": "密碼",
+  "plugins.mss_adapter.panel.saveFailed": "儲存失敗"
 }

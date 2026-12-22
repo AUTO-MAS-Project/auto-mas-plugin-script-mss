@@ -255,5 +255,6 @@
   "plugins.mss_adapter.config.Update.Source.tip": "版本检查使用 Mirror 酱。下载默认走 GitHub；若选择 Mirror 酱则需要本项目的 CDK，失败不会自动切换来源。",
   "plugins.mss_adapter.config.Update.MirrorChyanCDK.tip": "从 Mirror 酱下载时必填。不使用 MAS 全局 CDK。",
   "plugins.mss_adapter.config.Update.ProxyAddress.tip": "用于项目更新和运行环境安装。留空使用全局代理；仅填写 host:port 时按 HTTP 处理。",
-  "plugins.mss_adapter.user.config.info.Password.label": "密码"
+  "plugins.mss_adapter.user.config.info.Password.label": "密码",
+  "plugins.mss_adapter.panel.saveFailed": "保存失败"
 }
