@@ -11,6 +11,7 @@ import auto_mas_core.plugin as sdk_plugin
 import pytest
 import pytest_asyncio
 from app.config import config_manager
+from app.config.fields.exposure import is_secret_field
 from app.core import Config
 from app.core import Plugin as HostPlugin
 from app.plugin.calls import CallGate
@@ -34,6 +35,39 @@ from mss_adapter.config import MSSConfig, MSSUserConfig
 from mss_adapter.owner import MSS_OWNER, OWNER_SERVICE
 from mss_adapter.plugin import Plugin
 from mss_adapter.services import SLOT
+
+
+@pytest.mark.asyncio
+async def test_script_list_projections(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    await mount_frontend(monkeypatch)
+    script_uid, script = await Config.add_script("MSS")
+    script_id = str(script_uid)
+    user_uid, user = await Config.add_user(script_id)
+    await Config.update_script(script_id, {"Info": {"ProjectLabel": "Stella"}})
+    await Config.update_user(
+        script_id,
+        str(user_uid),
+        {"Info": {"Id": "login", "Password": "secret", "Notes": "日常"}},
+    )
+    assert script.info.project_label == "Stella"
+    assert (user.info.id, user.info.password) == ("login", "secret")
+    for field in ("id", "password"):
+        assert is_secret_field(MSSUserConfig.Metadata.model_fields[field])
+        with pytest.raises(AttributeError, match="只读"):
+            setattr(user.info, field, "other")
+    tags = user.info.tags
+    assert [tag.model_dump() for tag in tags] == json.loads(user.Info.Tag)
+    assert [tag.text.split("：")[0] for tag in tags] == ["上次", "任务", "剩余天数", "备注"]
+    assert tags[-1].text == "备注：日常"
+
+    def broken_tags(self):
+        raise ValueError("标签异常")
+
+    monkeypatch.setattr(MSSUserConfig, "getTags", broken_tags)
+    assert [tag.model_dump() for tag in user.info.tags] == [
+        {"text": "标签异常", "color": "red"}
+    ]
 
 
 @pytest.mark.asyncio
