@@ -58,7 +58,12 @@ async def test_script_list_projections(monkeypatch, tmp_path):
             setattr(user.info, field, "other")
     tags = user.info.tags
     assert [tag.model_dump() for tag in tags] == json.loads(user.Info.Tag)
-    assert [tag.text.split("：")[0] for tag in tags] == ["上次", "任务", "剩余天数", "备注"]
+    assert [tag.text.split("：")[0] for tag in tags] == [
+        "上次",
+        "任务",
+        "剩余天数",
+        "备注",
+    ]
     assert tags[-1].text == "备注：日常"
 
     def broken_tags(self):
