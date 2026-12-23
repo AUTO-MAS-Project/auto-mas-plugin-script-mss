@@ -11,12 +11,12 @@ import auto_mas_core.plugin as sdk_plugin
 import pytest
 import pytest_asyncio
 from app.config import config_manager
-from app.config.fields.exposure import is_secret_field
 from app.core import Config
 from app.core import Plugin as HostPlugin
 from app.plugin.calls import CallGate
 from app.plugin.services import ServiceRegistry
 from app.plugin.types import LifecycleContext, PluginState
+from auto_mas_core.host.config import ui
 from maafw_interface.host import default_snapshot
 from maafw_interface.host.config_signals import bind_config_signals
 from maafw_interface.host.default_snapshot import is_empty_task_snapshot
@@ -53,7 +53,7 @@ async def test_script_list_projections(monkeypatch, tmp_path):
     assert script.info.project_label == "Stella"
     assert (user.info.id, user.info.password) == ("login", "secret")
     for field in ("id", "password"):
-        assert is_secret_field(MSSUserConfig.Metadata.model_fields[field])
+        assert ui(secret=True) in MSSUserConfig.Metadata.model_fields[field].metadata
         with pytest.raises(AttributeError, match="只读"):
             setattr(user.info, field, "other")
     tags = user.info.tags
