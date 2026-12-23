@@ -31,6 +31,7 @@ from auto_mas_core import (
     PlanEntry,
     Plugin,
     ScriptEntry,
+    TagItem,
     UserEntry,
     config_manager,
 )
@@ -68,7 +69,9 @@ from auto_mas_core.host.models_config_shared import (
 )
 from auto_mas_core.host.utils import constants as _utils_constants
 from maafw_interface.host.account_tags import account_tags
-from pydantic import Field
+from pydantic import Field, TypeAdapter
+
+_ACCOUNT_TAGS = TypeAdapter(list[TagItem])
 
 # SDK 基类上有同名的嵌套元数据类（``UserEntry.Info`` 等），业务分组 ``Info`` / ``Notify`` 的字段名与序列化键
 # 都不能改：pydantic 建这几个类时每次都报「shadows an attribute in parent」。只滤掉本模块这三个类的这两个字段，
@@ -410,7 +413,16 @@ class MSSUserConfig(UserEntry):
         except Exception as exc:
             return str(exc)
 
+    @virtual_field("info.tags")
+    def compute_tags(self) -> list[TagItem]:
+        try:
+            return _ACCOUNT_TAGS.validate_json(self.getTags())
+        except Exception as exc:
+            return [TagItem(text=str(exc), color="red")]
+
     class Metadata(UserEntry.Info):
+        id: Annotated[Virtual[str], ui(secret=True)] = None
+        password: Annotated[Virtual[str], ui(secret=True)] = None
         name: Virtual[str] = None  # pyright: ignore[reportIncompatibleVariableOverride]
         enabled: Virtual[bool] = None  # pyright: ignore[reportIncompatibleVariableOverride]
 
@@ -420,6 +432,14 @@ class MSSUserConfig(UserEntry):
     def plugin_name(self):
         """向宿主提供账号名称（``Info.Name``）。"""
         return self.Info.Name
+
+    @virtual_field("info.id")
+    def plugin_id(self) -> str:
+        return self.Info.Id
+
+    @virtual_field("info.password")
+    def plugin_password(self) -> str:
+        return self.Info.Password
 
     @virtual_field("info.enabled")
     def plugin_enabled(self):
@@ -758,6 +778,7 @@ class MSSConfig(ScriptEntry):
     users: ConfigCollection[MSSUserConfig] = collection(MSSUserConfig)
 
     class Metadata(ScriptEntry.Info):
+        project_label: Virtual[str] = None
         name: Virtual[str] = None  # pyright: ignore[reportIncompatibleVariableOverride]
 
     info: Metadata = Field(default_factory=Metadata)  # pyright: ignore[reportIncompatibleVariableOverride]
@@ -766,6 +787,10 @@ class MSSConfig(ScriptEntry):
     def plugin_name(self):
         """向宿主提供托管名称（``Info.Name``）。"""
         return self.Info.Name
+
+    @virtual_field("info.project_label")
+    def plugin_project_label(self) -> str:
+        return self.Info.ProjectLabel
 
     @classmethod
     def normalize_payload(cls, data):
