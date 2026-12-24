@@ -6,8 +6,7 @@
 
 ``account_run``（账号级）与 ``manager``（脚本级）不直接读脚本配置、账号配置的属性，一律经这里：
 任务通过设备句柄管理模拟器。配置读写集中在这里。
-以后配置类不再继承 ``MaaFWConfig``、换基类（``UserData`` →
-``users``、``Info.Status`` → ``info.enabled``）时，只改这一个模块。
+配置字段改名时，只改这一个模块。
 
 读的时机与通用 MFW 流程（``runner_task`` / ``embedded_manager``）完全相同：每个函数都在调用那一刻现读，
 不冻结——账号的 ``Data.*`` 由流程自己写、代理地址与静默模式受全局设置影响，托管级字段虽然在 X 锁里，
@@ -259,13 +258,13 @@ def client_version() -> str:
 
 
 def user_name(user: Any) -> Any:
-    return user.Info.Name
+    return user.info.name
 
 
 def runnable(user: Any) -> bool:
     """账号已启用、剩余天数没耗尽（管理器筛账号）。"""
 
-    return bool(user.Info.Status and user.Info.RemainedDay != 0)
+    return bool(user.info.enabled and user.info.remained_day != 0)
 
 
 def proxy_times_used_up(user: Any, script: Any, today: str) -> bool:
@@ -283,12 +282,12 @@ def overlay_values(user: Any) -> dict:
 def plan_slot(user: Any, log: Callable[[str], None]) -> dict[str, Any] | None:
     """账号引用的 MSS 计划表今天那一格；``Fixed`` 或取不到时返回 None（本轮不改悬赏试炼）。
 
-    ``Info.PlanMode`` 读不到按 ``Fixed``。计划表照旧经账号类的 ``related_config["PlanConfig"]``
+    ``info.plan_mode`` 读不到按 ``Fixed``。计划表照旧经账号类的 ``related_config["PlanConfig"]``
     按 uuid 取（被删、类型不对时写一行账号日志、按固定处理，文案照旧）；今天那一格不是对象、或没有关卡
     时同样按固定处理。
     """
 
-    mode = str(_value(user, "Info", "PlanMode") or PLAN_MODE_FIXED)
+    mode = str(_value(user, "info", "plan_mode") or PLAN_MODE_FIXED)
     if mode == PLAN_MODE_FIXED:
         return None
     try:
@@ -303,9 +302,9 @@ def plan_slot(user: Any, log: Callable[[str], None]) -> dict[str, Any] | None:
 
 
 def if_activity_first_raw(user: Any) -> Any:
-    """``Info.IfActivityFirst`` 的原值（只有 ``False`` 算关）；读不到按 None。"""
+    """``info.if_activity_first`` 的原值（只有 ``False`` 算关）；读不到按 None。"""
 
-    return _value(user, "Info", "IfActivityFirst")
+    return _value(user, "info", "if_activity_first")
 
 
 def task_snapshot_raw(user: Any) -> Any:
@@ -323,21 +322,21 @@ def selected_preset(user: Any) -> str:
 
 
 def script_before_task(user: Any) -> tuple[bool, Any]:
-    """``(Info.IfScriptBeforeTask, Info.ScriptBeforeTask)``；开关关着时不读路径。"""
+    """``(info.if_script_before_task, info.script_before_task)``；开关关着时不读路径。"""
 
-    info = user.Info
-    if not info.IfScriptBeforeTask:
+    info = user.info
+    if not info.if_script_before_task:
         return False, None
-    return True, info.ScriptBeforeTask
+    return True, info.script_before_task
 
 
 def script_after_task(user: Any) -> tuple[bool, Any]:
-    """``(Info.IfScriptAfterTask, Info.ScriptAfterTask)``；开关关着时不读路径。"""
+    """``(info.if_script_after_task, info.script_after_task)``；开关关着时不读路径。"""
 
-    info = user.Info
-    if not info.IfScriptAfterTask:
+    info = user.info
+    if not info.if_script_after_task:
         return False, None
-    return True, info.ScriptAfterTask
+    return True, info.script_after_task
 
 
 def proxy_times(user: Any) -> Any:
@@ -345,7 +344,7 @@ def proxy_times(user: Any) -> Any:
 
 
 def remained_day(user: Any) -> Any:
-    return user.Info.RemainedDay
+    return user.info.remained_day
 
 
 def last_proxy_date(user: Any) -> Any:
@@ -367,7 +366,7 @@ async def set_proxy_times(user: Any, value: int) -> None:
 
 
 async def set_remained_day(user: Any, value: int) -> None:
-    user.Info.RemainedDay = value
+    user.info.remained_day = value
     await user.commit()
 
 

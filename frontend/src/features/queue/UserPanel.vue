@@ -132,7 +132,7 @@ onBeforeUnmount(panel.onConfigReloaded(() => {
 
 const activityFirst = computed(() => {
   void panel.configRevision.value
-  return panel.values.value.Info?.IfActivityFirst === true
+  return panel.values.value.info?.if_activity_first === true
 })
 
 function savePlanMode(value: string) {
@@ -147,7 +147,7 @@ function savePlanMode(value: string) {
 
 function saveActivityFirst(value: boolean) {
   return run(async () => {
-    const change = { group: 'Info', field: 'IfActivityFirst', value }
+    const change = { group: 'info', field: 'if_activity_first', value }
     requireSaved(await panel.saveConfig([change], 'commit'))
   })
 }
@@ -541,7 +541,11 @@ function onShellImported(next: MaaFWTaskSnapshot, maskedGlobalInputs: Record<str
           <a-alert type="info" show-icon :message="t('loadingInterface')" />
         </a-spin>
       </div>
-      <NoData v-else-if="!preview" :description="t('projectRequired')" class="task-empty" />
+      <NoData v-else-if="!preview" class="task-empty" :description="t('projectRequired')">
+        <a-button v-if="panel.openScriptSettings" @click="panel.openScriptSettings()">
+          {{ t('openScriptSettings') }}
+        </a-button>
+      </NoData>
 
       <a-row v-else :gutter="24" class="task-editor-layout">
         <a-col :xs="24" :lg="9" class="task-list-column">

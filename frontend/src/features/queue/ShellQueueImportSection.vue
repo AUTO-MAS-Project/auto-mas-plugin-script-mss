@@ -219,7 +219,7 @@ function apply() {
       if (!candidate) return
       const count = await props.replace(candidate)
       modalOpen.value = false
-      panel.notify('success', t('shellImportDone', { count }))
+      panel.notify('success', t('shellQueueImportDone', { count }))
       return
     }
     const { data } = await requestEditor<{
@@ -234,7 +234,7 @@ function apply() {
     }
     emit('imported', data.snapshot, data.maskedGlobalInputs)
     modalOpen.value = false
-    panel.notify('success', t('shellImportDone', { count: data.result.importedTaskCount ?? 0 }))
+    panel.notify('success', t('shellQueueImportDone', { count: data.result.importedTaskCount ?? 0 }))
     const skipped = data.result.skipped ?? []
     if (skipped.length) {
       // 覆盖会冲掉原队列，漏掉的任务要全部列出来，而且不能自己消失

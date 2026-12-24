@@ -4,7 +4,7 @@ import { provideOperationFeedback } from '../../shared/operationFeedback'
 import { panelTranslator } from '../../shared/translatePanel'
 import { requestEditor } from '../../shared/requestEditor'
 import { useRequireSaved } from '../../shared/requireSaved'
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import MSSPlanCell from './MSSPlanCell.vue'
 import { difficultyLimit, fields, planGroups, type PlanContext, type PlanKey } from './planSlots'
 
@@ -59,15 +59,7 @@ async function reload() {
 
 onMounted(() => void run(reload))
 
-watch(
-  () => [panel.configRevision.value, config.value.Info?.Mode, config.value.Info?.RotateDays],
-  ([revision], [previousRevision, mode, rotateDays]) => {
-    if (revision === previousRevision && (mode !== undefined || rotateDays !== undefined)) {
-      void reload().catch(report)
-    }
-  }
-)
-
+// 模式和轮换天数由宿主计划表头编辑，保存后也走这里换表格的列。
 const stopReloadListener = panel.onConfigReloaded(() => {
   void reload().catch(report)
 })

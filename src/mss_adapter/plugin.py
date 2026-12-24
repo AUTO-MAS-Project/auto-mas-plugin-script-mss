@@ -140,7 +140,7 @@ class Plugin(OwnerServiceMixin, ScriptAdapterPlugin):
         return await super().owner_project_ready(request)
 
     async def pre_enable(self) -> None:
-        """挂关联集合：账号的计划表引用（``Info.PlanMode``）与 ``config_view.plan_slot`` 都经它取。"""
+        """挂关联集合：账号的计划表引用（``info.plan_mode``）与 ``config_view.plan_slot`` 都经它取。"""
         refs = {
             "PlanConfig": Config.PlanConfig,
             "games": Config.GameConfig,

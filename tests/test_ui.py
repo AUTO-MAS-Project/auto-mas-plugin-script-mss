@@ -152,10 +152,6 @@ async def test_built_panels_served_for_native_mount(monkeypatch, tmp_path):
         assert panel["project"] and panel["queue"] and panel["plan"]["TribulationStage"]
         assert panel["mss"]["planHint"]
         plugin = messages["plugins"][NAME]
-        plan = plugin["plan"]["config"]["Info"]
-        for field in ("Name", "Mode", "RotateDays"):
-            assert plan[field]["label"] and plan[field]["tip"]
-        assert set(plan["Mode"]["options"]) == {"ALL", "Weekly", "Rotate"}
         update = plugin["config"]["Update"]
         for field in (
             "PackageMode",
@@ -223,7 +219,7 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
         headers["X-Plugin-Ui-Page"] = "user"
         response = await client.get(user_url, headers=headers)
         assert response.status_code == 200, response.text
-        options = [{"label": plan.Info.Name, "value": plan_id}]
+        options = [{"label": plan.info.name, "value": plan_id}]
         assert response.json()["plans"] == options
         assert (
             await client.get(f"{user_url}/plans", headers=headers)
@@ -234,7 +230,7 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
             json={"planMode": plan_id},
         )
         assert response.status_code == 200, response.text
-        assert user.Info.PlanMode == plan_uid
+        assert user.info.plan_mode == plan_uid
         templates = script.Task.Templates
         response = await client.put(
             f"{user_url}/templates",
@@ -251,13 +247,13 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
                 "userId": user_id,
                 "data": {
                     "Device": {"AdbAddress": "127.0.0.1:5555"},
-                    "Info": {"IfActivityFirst": False},
+                    "info": {"if_activity_first": False},
                 },
             },
         )
         assert response.status_code == response.json()["code"] == 200, response.text
         assert user.Device.AdbAddress == "127.0.0.1:5555"
-        assert user.Info.IfActivityFirst is False
+        assert user.info.if_activity_first is False
         backup = await Config.ensure_config_backup(script_id, user_id, "mas")
         assert backup["created"]
         preview = await Config.get_config_backup_preview(
@@ -280,6 +276,19 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
         )
         assert result.status_code == result.json()["code"] == 200, result.text
         assert plan.ALL.Key.FightTimes == 3
+        # 名称、模式和轮换天数由宿主页头保存
+        result = await client.post(
+            "/api/plan/update",
+            json={
+                "planId": plan_id,
+                "data": {"info": {"name": "轮换", "mode": "Rotate", "rotate_days": 3}},
+            },
+        )
+        assert result.status_code == result.json()["code"] == 200, result.text
+        context = (await client.get(plan_url, headers=headers)).json()
+        assert (context["mode"], context["rotateDays"]) == ("Rotate", 3)
+        hints = {hint["field"] for hint in plan.ui.hints["info"]}
+        assert hints == {"name", "mode", "rotate_days"}
         headers["X-Plugin-Ui-Page"] = "user"
         headers["X-Plugin-Ui-Activation"] = "stale"
         assert (await client.get(user_url, headers=headers)).status_code == 409

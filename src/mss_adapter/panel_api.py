@@ -187,7 +187,7 @@ async def plan_options(_script: UserPanel):
 
 def _plan_options():
     return [
-        {"value": str(uid), "label": plan.Info.Name}
+        {"value": str(uid), "label": plan.info.name}
         for uid, plan in Config.PlanConfig.items()
         if isinstance(plan, MSSPlanConfig)
     ]
@@ -195,8 +195,8 @@ def _plan_options():
 
 def _user_flavor(user: MSSUserConfig):
     return {
-        "planMode": str(user.Info.PlanMode),
-        "activityFirst": user.Info.IfActivityFirst,
+        "planMode": str(user.info.plan_mode),
+        "activityFirst": user.info.if_activity_first,
         "plans": _plan_options(),
     }
 
@@ -220,11 +220,11 @@ async def save_user_flavor(script: UserPanel, user_id: UUID, payload: UserFlavor
             Config.PlanConfig.get(payload.planMode), MSSPlanConfig
         ):
             raise HTTPException(422, "找不到 MSS 计划表")
-        info["PlanMode"] = str(payload.planMode)
+        info["plan_mode"] = str(payload.planMode)
     if payload.activityFirst is not None:
-        info["IfActivityFirst"] = payload.activityFirst
+        info["if_activity_first"] = payload.activityFirst
     if info:
-        await Config.update_user(str(script.uid), str(user_id), {"Info": info})
+        await Config.update_user(str(script.uid), str(user_id), {"info": info})
     return _user_flavor(script.users[user_id])
 
 
@@ -235,8 +235,8 @@ async def plan_context(request: Request, plan_id: UUID):
         raise HTTPException(404, "找不到 MSS 计划表")
     _authorize(request, plan, "plan")
     return {
-        "mode": plan.Info.Mode,
-        "rotateDays": plan.Info.RotateDays,
+        "mode": plan.info.mode,
+        "rotateDays": plan.info.rotate_days,
         "stages": constants.MSS_TRIBULATION_STAGES,
     }
 
@@ -368,7 +368,7 @@ async def other_queues(script: UserPanel, user_id: UUID):
         if uid == user_id:
             continue
         snapshot = public_queue_snapshot(json.loads(user.Task.TaskSnapshot), fields)
-        queues.append({"id": uid, "name": user.Info.Name, "snapshot": snapshot})
+        queues.append({"id": uid, "name": user.info.name, "snapshot": snapshot})
     return queues
 
 

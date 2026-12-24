@@ -14,23 +14,13 @@ import UserPanel from '../features/queue/UserPanel.vue'
 const props = defineProps<{ panel: PluginPanelContext }>()
 const panel = usePanel(props.panel)
 const t = panelTranslator(panel)
-const extraFields = computed<BasicInfoExtraField[]>(() => [
-  {
-    field: 'Id',
-    type: 'text',
-    label: t('accountId'),
-    hint: '',
-    placeholder: t('localAccountPlaceholder'),
-    grid: { xs: 24, md: 8 },
-  },
-  {
-    field: 'Password',
-    type: 'password',
-    hint: '',
-    placeholder: t('localAccountPlaceholder'),
-    grid: { xs: 24, md: 8 },
-  },
-])
+const extraFields = computed<BasicInfoExtraField[]>(() => {
+  const localRecordField = { placeholder: t('localAccountPlaceholder'), grid: { xs: 24, md: 8 } }
+  return [
+    { ...localRecordField, field: 'id', type: 'text' },
+    { ...localRecordField, field: 'password', type: 'password' },
+  ]
+})
 </script>
 
 <template>
