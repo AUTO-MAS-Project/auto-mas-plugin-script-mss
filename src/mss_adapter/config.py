@@ -9,9 +9,9 @@
 ``MSSPlanConfig``）原样切过来，只改三处：
 
 - 基类换成 SDK 的 ``ScriptEntry`` / ``UserEntry`` / ``PlanEntry``；不再继承 MaaFW 的类，MaaFW 的分组整份展开，
-  MSS 覆盖的字段（托管名默认值、账号的 ``Info.IfActivityFirst`` / ``Info.PlanMode``）写进展开后的分组；
+  MSS 覆盖的字段（托管名默认值、账号的 ``info.if_activity_first`` / ``info.plan_mode``）写进展开后的分组；
 - 账号集合 ``UserData`` 改名 ``users``，旧文档在激活边界由 ``normalize_payload`` 改名，UID 与顺序不变；
-- SDK 要的小写元数据（``info.name`` / ``info.enabled``）是虚拟字段，读业务分组里的 ``Info.Name`` / ``Info.Status``。
+- 账号的 ``info`` / ``notify`` 和计划表的 ``info`` 按宿主规范用小写字段，正式版存的大写字段由 ``legacy()`` 搬过来。
 
 类名一个都不改：属主记录的 ``kind`` 取 ``type(config).__name__.removesuffix("Config")``。
 """
@@ -54,14 +54,13 @@ from auto_mas_core.host.config_types import (
     FilePath,
     JsonDictString,
     JsonListString,
+    WindowsNameString,
     path_policy,
 )
 from auto_mas_core.host.models_config_queue import Webhook
 from auto_mas_core.host.models_config_shared import (
-    AccountNameFields,
     AccountRunFields,
     AccountRunStatusFields,
-    AccountScriptHookFields,
     local_timezone,
     none_as,
     normalize_mss_plan_key,
@@ -73,13 +72,13 @@ from pydantic import Field, TypeAdapter
 
 _ACCOUNT_TAGS = TypeAdapter(list[TagItem])
 
-# SDK 基类上有同名的嵌套元数据类（``UserEntry.Info`` 等），业务分组 ``Info`` / ``Notify`` 的字段名与序列化键
-# 都不能改：pydantic 建这几个类时每次都报「shadows an attribute in parent」。只滤掉本模块这三个类的这两个字段，
-# 别的类照常报。
+type _Unused = Annotated[Virtual[str], ui(visibility=UiVisibility.HIDE)]
+
+# 托管的配置分组 ``Info`` 与 SDK 基类上同名的嵌套类重名（基类的字段是小写的 ``info``），pydantic
+# 每次建类都报「shadows an attribute in parent」。分组名就是落盘和接口里的键，只把这句警告关掉。
 warnings.filterwarnings(
     "ignore",
-    message=r'Field name "(Info|Notify)" in "(MSSPlanConfig|MSSUserConfig|MSSConfig)" '
-    r"shadows an attribute in parent ",
+    message=r'Field name "Info" in "MSSConfig" shadows an attribute',
     category=UserWarning,
 )
 
@@ -111,13 +110,13 @@ class PlanDaysConfig(PlanEntry):
         return None
 
     def rotate_days(self) -> int:
-        return getattr(self, "Info").RotateDays
+        return getattr(self.info, "rotate_days")
 
     def rotate_group(self, now: datetime) -> str:
         return f"Day{now.date().toordinal() % self.rotate_days() + 1}"
 
     def current_group(self, now: datetime) -> str:
-        mode = getattr(self, "Info").Mode
+        mode = getattr(self.info, "mode")
         if mode == "ALL":
             return "ALL"
         if mode == "Weekly":
@@ -186,19 +185,20 @@ class MSSPlanConfig(WeeklyKeyPlan):
     Day30: ALLFields = Field(default_factory=ALLFields)
     Day31: ALLFields = Field(default_factory=ALLFields)
 
-    class InfoFields(ConfigGroup):
-        RotateDays: Annotated[int, Field(ge=1, le=31)] = Field(
-            default=7, description="多天轮换天数"
-        )
-        Mode: Literal["ALL", "Weekly", "Rotate"] = Field(
-            description="计划表模式", default_factory=lambda: "ALL"
+    class InfoFields(PlanEntry.Info):
+        rotate_days: Annotated[
+            int, Field(ge=1, le=31), legacy(group="Info", name="RotateDays")
+        ] = Field(default=7, description="多天轮换天数")
+
+        mode: Annotated[
+            Literal["ALL", "Weekly", "Rotate"], legacy(group="Info", name="Mode")
+        ] = Field(default="ALL", description="计划表模式")
+
+        name: Annotated[str, legacy(group="Info", name="Name")] = Field(
+            default="新 MSS 计划表", description="计划表名称"
         )
 
-        Name: str = Field(
-            description="计划表名称", default_factory=lambda: "新 MSS 计划表"
-        )
-
-    Info: InfoFields = Field(default_factory=InfoFields)
+    info: InfoFields = Field(default_factory=InfoFields)  # pyright: ignore[reportIncompatibleVariableOverride]
 
     class MondayFields(ConfigGroup):
         Key: schema_model.MSSPlanKey = Field(
@@ -257,17 +257,6 @@ class MSSPlanConfig(WeeklyKeyPlan):
                 normalized_data[group] = {"Key": normalize_mss_plan_key(group_data)}
         return normalized_data
 
-    class Metadata(PlanEntry.Info):
-        # 来源兼容字段改为虚拟读取；Virtual 的冷态 None 与父类可写字段类型不同。
-        name: Virtual[str] = None  # pyright: ignore[reportIncompatibleVariableOverride]
-
-    info: Metadata = Field(default_factory=Metadata)  # pyright: ignore[reportIncompatibleVariableOverride]
-
-    @virtual_field("info.name")
-    def plugin_name(self):
-        """把计划表名称（``Info.Name``）提供给插件计划基类。"""
-        return self.Info.Name
-
 
 # ---------------------------------------------------------------------------
 # 账号
@@ -290,7 +279,7 @@ def _plan_reference_types() -> tuple[type[PlanEntry], ...]:
 class MSSUserConfig(UserEntry):
     """MSS（MaaStellaSora / 星塔旅人）账号配置：MaaFW 账号配置再加一项计划表引用。
 
-    ``Info.PlanMode`` 是比 MaaFW 多出的唯一字段：``Fixed`` 表示悬赏试炼按任务队列里
+    ``info.plan_mode`` 是比 MaaFW 多出的字段：``Fixed`` 表示悬赏试炼按任务队列里
     用户自己配的选项跑；填了 MSS 计划表的 UID，运行前由特调钩子按当天槽位改写悬赏试炼的
     关卡、难度与次数（见 ``app/task/MSS/flavor.py``）。
     """
@@ -326,60 +315,85 @@ class MSSUserConfig(UserEntry):
 
     Device: DeviceFields = Field(default_factory=DeviceFields)
 
-    class InfoFields(AccountNameFields, AccountScriptHookFields):
-        Id: Annotated[str, legacy(group="Info", name="Account"), encrypted()] = Field(
-            default_factory=lambda: "",
-            description="账号信息，仅用于 AUTO-MAS 记录，不自动传入 MaaFW 任务",
+    # description 会在界面上显示成问号，正式版没有说明的字段只写注释。
+    class InfoFields(UserEntry.Info):
+        # MFW 没有配置来源，计划表用自己的 plan_mode；遮住基类字段后宿主就不显示对应的区域。
+        config_path: _Unused = None
+        mode: _Unused = None
+        if_quick_config: _Unused = None
+        plan_id: _Unused = None
+
+        name: Annotated[WindowsNameString, legacy(group="Info", name="Name")] = "新账号"
+
+        enabled: Annotated[bool, legacy(group="Info", name="Status")] = True
+
+        remained_day: Annotated[
+            int,
+            Field(ge=-1, le=9999),
+            none_as(-1),
+            legacy(group="Info", name="RemainedDay"),
+        ] = Field(default=-1, description="账号剩余的有效天数，「-1」表示无限")
+
+        notes: Annotated[
+            str, ui(widget="textarea"), legacy(group="Info", name="Notes")
+        ] = "无"
+
+        # 账号和密码仅用于 AUTO-MAS 记录，不自动传入 MaaFW 任务。
+        id: Annotated[
+            str,
+            legacy(group="Info", name="Id"),
+            legacy(group="Info", name="Account"),
+            encrypted(),
+        ] = ""
+
+        password: Annotated[str, legacy(group="Info", name="Password"), encrypted()] = (
+            ""
         )
 
-        Password: Annotated[str, encrypted()] = Field(
-            default_factory=lambda: "",
-            description="密码信息，仅用于 AUTO-MAS 记录，不自动传入 MaaFW 任务",
-        )
+        if_script_before_task: Annotated[
+            bool, legacy(group="Info", name="IfScriptBeforeTask")
+        ] = Field(default=False, description="在任务执行前运行自定义脚本")
 
-        IfActivityFirst: bool = Field(
-            default_factory=lambda: True,
-            description="活动优先：队列里没加「活动快速战斗」时，确认在活动期也自动加入，排在悬赏试炼之前",
-        )
+        script_before_task: Annotated[
+            FilePath, legacy(group="Info", name="ScriptBeforeTask")
+        ] = None
 
-        PlanMode: Annotated[
+        if_script_after_task: Annotated[
+            bool, legacy(group="Info", name="IfScriptAfterTask")
+        ] = Field(default=False, description="在任务执行后运行自定义脚本")
+
+        script_after_task: Annotated[
+            FilePath, legacy(group="Info", name="ScriptAfterTask")
+        ] = None
+
+        # 活动优先：队列里没加「活动快速战斗」时，确认在活动期也自动加入，排在悬赏试炼之前。
+        if_activity_first: Annotated[
+            bool, legacy(group="Info", name="IfActivityFirst")
+        ] = True
+
+        # 悬赏试炼关卡来源：Fixed 用任务队列里配的，选了计划表就按当天槽位改。
+        plan_mode: Annotated[
             UUID | str,
             ref(
                 "PlanConfig",
                 default="Fixed",
                 allow_values=("Fixed",),
                 entry_types=_plan_reference_types(),
-                display_field="Info.Name",
+                display_field="info.name",
             ),
-        ] = Field(
-            default_factory=lambda: "Fixed",
-            description="悬赏试炼关卡来源：Fixed 用任务队列里配的，选了计划表就按当天槽位改",
-        )
+            legacy(group="Info", name="PlanMode"),
+        ] = "Fixed"
 
-    Info: InfoFields = Field(default_factory=InfoFields)
+    info: InfoFields = Field(default_factory=InfoFields)  # pyright: ignore[reportIncompatibleVariableOverride]
 
-    class NotifyFields(ConfigGroup):
-        Enabled: bool = Field(default_factory=lambda: False, description="是否启用通知")
+    class NotifyFields(UserEntry.Notify):
+        if_send_statistic: Annotated[
+            bool,
+            legacy(group="Notify", name="IfSendStatistic"),
+            ui(visibility=lambda entry: entry._notify_visibility()),
+        ] = False
 
-        IfSendMail: bool = Field(
-            default_factory=lambda: False, description="是否发送邮件"
-        )
-
-        IfSendStatistic: bool = Field(
-            default_factory=lambda: False, description="是否发送统计信息"
-        )
-
-        IfServerChan: bool = Field(
-            default_factory=lambda: False, description="是否启用 Server 酱"
-        )
-
-        ServerChanKey: str = Field(
-            default_factory=lambda: "", description="Server 酱密钥"
-        )
-
-        ToAddress: str = Field(default_factory=lambda: "", description="收件地址")
-
-    Notify: NotifyFields = Field(default_factory=NotifyFields)
+    notify: NotifyFields = Field(default_factory=NotifyFields)  # pyright: ignore[reportIncompatibleVariableOverride]
 
     class TaskFields(ConfigGroup):
         SelectedPreset: str = Field(
@@ -394,7 +408,9 @@ class MSSUserConfig(UserEntry):
         )
 
     Task: TaskFields = Field(default_factory=TaskFields)
-    Notify_CustomWebhooks: ConfigCollection[Webhook] = collection(Webhook)
+    custom_webhooks: Annotated[
+        ConfigCollection[Webhook], legacy(group="", name="Notify_CustomWebhooks")
+    ] = collection(Webhook)
 
     def getTags(self) -> str:
         """生成 MaaFW 账号标签列表"""
@@ -402,16 +418,9 @@ class MSSUserConfig(UserEntry):
             last_status=self.Data.LastProxyStatus,
             last_proxy_date=self.Data.LastProxyDate,
             proxy_times=self.Data.ProxyTimes,
-            remained_day=self.Info.RemainedDay,
-            notes=self.Info.Notes,
+            remained_day=self.info.remained_day,
+            notes=self.info.notes,
         )
-
-    @virtual_field("Info.Tag")
-    def compute_Info_Tag(self):
-        try:
-            return self.getTags()
-        except Exception as exc:
-            return str(exc)
 
     @virtual_field("info.tags")
     def compute_tags(self) -> list[TagItem]:
@@ -419,32 +428,6 @@ class MSSUserConfig(UserEntry):
             return _ACCOUNT_TAGS.validate_json(self.getTags())
         except Exception as exc:
             return [TagItem(text=str(exc), color="red")]
-
-    class Metadata(UserEntry.Info):
-        id: Annotated[Virtual[str], ui(secret=True)] = None
-        password: Annotated[Virtual[str], ui(secret=True)] = None
-        name: Virtual[str] = None  # pyright: ignore[reportIncompatibleVariableOverride]
-        enabled: Virtual[bool] = None  # pyright: ignore[reportIncompatibleVariableOverride]
-
-    info: Metadata = Field(default_factory=Metadata)  # pyright: ignore[reportIncompatibleVariableOverride]
-
-    @virtual_field("info.name")
-    def plugin_name(self):
-        """向宿主提供账号名称（``Info.Name``）。"""
-        return self.Info.Name
-
-    @virtual_field("info.id")
-    def plugin_id(self) -> str:
-        return self.Info.Id
-
-    @virtual_field("info.password")
-    def plugin_password(self) -> str:
-        return self.Info.Password
-
-    @virtual_field("info.enabled")
-    def plugin_enabled(self):
-        """向宿主提供账号启用状态（``Info.Status``）。"""
-        return self.Info.Status
 
     # ---------------------------------------------------------------------------
     # 托管

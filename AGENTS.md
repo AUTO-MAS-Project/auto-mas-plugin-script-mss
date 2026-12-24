@@ -92,7 +92,7 @@ dev 时，凡是改了 `app/task/MaaFW/tools/embedded/runner_task.py` 的，要�
 - `rules.py`：三个 entry、`MSS_SKIP_ON_RETRY`（上面第 3 条的名单就是它）、`TYPE_KEY`、`PLAN_MODE_FIXED`、
   `is_mss_project` / `github_repo_name`，全包只有这一份；只依赖解析一侧。
 - `arrange.py`：排队列拆成活动探测前后两段，只吃 interface、队列与调用方取好的值（计划表当天那一格、
-  `Info.IfActivityFirst` 原值、排除的实例），不读配置。`mss_arrange_head` 套计划表并算出要不要查活动排期
+  `info.if_activity_first` 原值、排除的实例），不读配置。`mss_arrange_head` 套计划表并算出要不要查活动排期
   （`probe_needed`：活动不在队列里、没被排除、开着活动优先 = `want_add`；活动在队列里 = `want_judge`；
   两者互斥），`mss_arrange_tail` 按查到的结果补上 / 挪动 / 摘掉活动，再把爬塔挪到队尾。
   `flavor.decorate_selection` = 取计划表那一格（`_current_plan_key`，日志在这一步写）→ head →
@@ -101,8 +101,8 @@ dev 时，凡是改了 `app/task/MaaFW/tools/embedded/runner_task.py` 的，要�
   照同样的先后调它们，只是探测改在事件循环上等。
 
 配置类在 `app/models/config/script.py`（计划表类在 `app/models/config/plan.py`）：`MSSConfig(MaaFWConfig)` 同形，只改 `DEFAULT_SCRIPT_NAME`、
-`USER_CONFIG_CLASS`、`FLAVOR`；`MSSUserConfig(MaaFWUserConfig)` 多一项 `Info.PlanMode`（计划表消费方
-`mss`，`PLAN_BOOK` 的 `MSSPlanConfig`）与 `Info.IfActivityFirst`（活动优先）。
+`USER_CONFIG_CLASS`、`FLAVOR`；`MSSUserConfig(MaaFWUserConfig)` 多一项 `info.plan_mode`（计划表消费方
+`mss`，`PLAN_BOOK` 的 `MSSPlanConfig`）与 `info.if_activity_first`（活动优先）。
 本目录的 `registration.py` 按确切类型 `MSSConfig` 登记运行（第 10 步起是自己的 `MSSManager`，见上文）、配置回调与
 恢复池（与通用 MFW 同一套，从中立模块 `MaaFW/tools/embedded/config_handler` 取）以及托管属主 `mss_adapter`（见
 `app/task/MaaFW/AGENTS.md`「托管属主登记」）；宿主按确切类型查，不靠继承。

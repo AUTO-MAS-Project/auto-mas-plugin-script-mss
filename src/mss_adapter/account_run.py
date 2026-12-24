@@ -738,7 +738,7 @@ class MSSAccountRun(AccountWorker):
         """前半段（工作线程）：读 interface、展开任务快照、套计划表，算出要不要查活动排期。"""
 
         interface_model = MaaFWInterfaceService().load(self.project_path)
-        # 账号页上配的任务队列就是唯一的任务来源（不看 Info.IfQuickConfig）。
+        # 账号页上配的任务队列就是唯一的任务来源。
         task_snapshot = load_json_dict(
             config_view.task_snapshot_raw(self.cur_user_config)
         )

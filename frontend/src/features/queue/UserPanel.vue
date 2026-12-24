@@ -11,10 +11,10 @@ import { computed, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch }
 import draggable from 'vuedraggable'
 import { HistoryOutlined, PlusOutlined } from '@ant-design/icons-vue'
 import { AppModal, NoData, SectionCard } from '@auto-mas/ui'
-import ConfigField from '../script/ConfigField.vue'
 import MSSActivityFirstField from './MSSActivityFirstField.vue'
 import MSSPlanModeField from './MSSPlanModeField.vue'
 import MaaFWGlobalOptionsPanel from './MaaFWGlobalOptionsPanel.vue'
+import MaaFWNewBadge from './MaaFWNewBadge.vue'
 import MaaFWQueueContextBar from './MaaFWQueueContextBar.vue'
 import MaaFWQueueEmptyTemplates from './MaaFWQueueEmptyTemplates.vue'
 import MaaFWQueueGlobalOptionsRow from './MaaFWQueueGlobalOptionsRow.vue'
@@ -22,18 +22,14 @@ import MaaFWQueueTaskRow from './MaaFWQueueTaskRow.vue'
 import MaaFWQueueTemplateModal from './MaaFWQueueTemplateModal.vue'
 import MaaFWTaskConfigPanel from './MaaFWTaskConfigPanel.vue'
 import ShellQueueImportSection from './ShellQueueImportSection.vue'
-import {
-  buildMaaFWAddTaskMenuGroups,
-  maafwAddTaskSearchText,
-  MAAFW_ADD_TASK_UNGROUPED_KEY,
-  matchesMaaFWAddTaskKeyword,
-} from './maafwAddTaskMenu'
+import { matchesMaaFWAddTaskKeyword } from './maafwAddTaskMenu'
 import { backfillVisibleTaskOrder } from './maafwQueueOrder'
+import { provideOptionDrafts } from './optionDrafts'
 import { provideMaaFWAssets, queuePanelKey } from './queuePanel'
+import { useAddTaskMenu } from './useAddTaskMenu'
 import { useQueueTemplates } from './useQueueTemplates'
 import { isMaaFWTaskActiveFor } from './maafwHiddenTasks'
-import { getCheckboxCountState } from './maafwOptionConstraints'
-import { isMaaFWOptionActiveFor, resolveMaaFWCheckboxValue } from './maafwOptionValues'
+import { findMaaFWCheckboxCountViolations, isMaaFWOptionActiveFor } from './maafwOptionValues'
 import { maafwMissingTaskName } from './maafwTaskChanges'
 import {
   buildMaaFWTaskInstanceIds,
@@ -73,10 +69,26 @@ const props = defineProps<{ panel: PluginPanelContext }>()
 const { panel } = props
 const t = panelTranslator(panel)
 const requireSaved = useRequireSaved(t)
-const { disabled, error, working, run, report } = provideOperationFeedback(
+const { disabled, working, run, report } = provideOperationFeedback(
   () => panel.locked.value || panel.busy.value,
-  message => panel.notify('error', message)
+  message => panel.notify('error', message),
+  { lockWhileWorking: false }
 )
+
+const optionDrafts = provideOptionDrafts()
+panel.registerBeforeLeave?.(async ({ confirm }) => {
+  // 锁定或忙时存不了也弹不了确认，照常放行，别把用户关在页面里
+  if (panel.locked.value || panel.busy.value) return true
+  if (await optionDrafts.flush()) return true
+  const { confirmed } = await confirm({
+    title: t('unsavedTitle'),
+    message: t('unsavedMessage'),
+    confirmText: t('leavePage'),
+    cancelText: t('keepEditing'),
+    danger: true,
+  })
+  return confirmed
+})
 
 const context = shallowRef<Context>()
 const loadingContext = ref(true)
@@ -120,7 +132,7 @@ onBeforeUnmount(panel.onConfigReloaded(() => {
 
 const activityFirst = computed(() => {
   void panel.configRevision.value
-  return panel.values.value.Info?.IfActivityFirst === true
+  return panel.values.value.info?.if_activity_first === true
 })
 
 function savePlanMode(value: string) {
@@ -135,7 +147,7 @@ function savePlanMode(value: string) {
 
 function saveActivityFirst(value: boolean) {
   return run(async () => {
-    const change = { group: 'Info', field: 'IfActivityFirst', value }
+    const change = { group: 'info', field: 'if_activity_first', value }
     requireSaved(await panel.saveConfig([change], 'commit'))
   })
 }
@@ -167,20 +179,11 @@ const available = computed(() =>
   )
 )
 
-const addTaskOptions = computed(() => {
-  const groups = buildMaaFWAddTaskMenuGroups(available.value, preview.value?.groups ?? [])
-  const taskOptions = (items: MaaFWTaskInfo[]) => items.map(task => {
-    const label = task.label || task.name
-    return { value: task.name, label, searchText: maafwAddTaskSearchText(task, label) }
-  })
-  if (groups.length === 1 && groups[0].key === MAAFW_ADD_TASK_UNGROUPED_KEY) {
-    return taskOptions(groups[0].tasks)
-  }
-  return groups.map(group => {
-    const name = group.key === MAAFW_ADD_TASK_UNGROUPED_KEY ? t('ungrouped') : group.label
-    const label = `${name} (${group.tasks.length})`
-    return { value: group.key, label, children: taskOptions(group.tasks) }
-  })
+const { addTaskOptions, hasNewTasks, forgetNewTask } = useAddTaskMenu({
+  t,
+  scriptId: panel.target.scriptId ?? '',
+  preview,
+  available,
 })
 const addTaskSearch = { filter: matchesMaaFWAddTaskKeyword, matchInputWidth: false }
 
@@ -202,7 +205,8 @@ const knownTaskCount = computed(() => visibleOrder.value.filter(id => {
 
 const showGlobalOptions = computed(() => preview.value?.globalOption.some(name => {
   const option = optionMap.value.get(name)
-  return option && isMaaFWOptionActiveFor(option, controllerName.value, resourceName.value)
+  return option && option.type !== 'hotkey'
+    && isMaaFWOptionActiveFor(option, controllerName.value, resourceName.value)
 }))
 const globalPanelActive = computed(() => globalSelected.value && showGlobalOptions.value)
 watch(visibleOrder, ids => {
@@ -233,22 +237,24 @@ function canDragTask(event: { draggedContext: { element: { id: string }; futureI
 }
 
 const selectedTask = computed(() => taskFor(selected.value))
+// 副本序号按看得见的行显示出来的文字编：显示一样的才编号，改过名的、隐藏的不占号
 const queueEntries = computed(() => {
-  const counts = new Map<string, number>()
-  const baseNames = snapshot.value.taskOrder.map(id => {
+  const totals = new Map<string, number>()
+  const rows = visibleOrder.value.map(id => {
     const task = taskFor(id)
-    const name = task?.name ?? maafwMissingTaskName(id)
-    counts.set(name, (counts.get(name) ?? 0) + 1)
-    return { id, name, task, customLabel: snapshot.value.taskLabels?.[id] }
+    const customLabel = snapshot.value.taskLabels?.[id]
+    const title = customLabel || (task ? task.label || task.name : maafwMissingTaskName(id))
+    totals.set(title, (totals.get(title) ?? 0) + 1)
+    return { id, title, task, customLabel }
   })
   const indexes = new Map<string, number>()
-  return new Map(baseNames.map(({ id, name, task, customLabel }) => {
-    const copyIndex = (indexes.get(name) ?? 0) + 1
-    indexes.set(name, copyIndex)
-    const details = { id, customLabel, copyIndex, copyTotal: counts.get(name) ?? 1 }
+  return new Map(rows.map(({ id, title, task, customLabel }) => {
+    const copyIndex = (indexes.get(title) ?? 0) + 1
+    indexes.set(title, copyIndex)
+    const details = { id, customLabel, copyIndex, copyTotal: totals.get(title) ?? 1 }
     const entry: MaaFWQueueEntry = task
       ? { ...details, missing: false, task }
-      : { ...details, missing: true, name }
+      : { ...details, missing: true, name: maafwMissingTaskName(id) }
     return [id, entry]
   }))
 })
@@ -310,21 +316,14 @@ const selectedOptions = computed(() => optionNamesFor(selectedTask.value, select
 
 const issueIds = computed(() => {
   const set = new Set<string>()
-  if (!optionMap.value.size) return set
+  const context = { controllerName: controllerName.value, resourceName: resourceName.value }
   for (const id of visibleOrder.value) {
     const task = taskFor(id)
     if (!task || snapshot.value.taskChecked[id] === false) continue
-    const values = snapshot.value.taskOptions[id] ?? {}
-    for (const optName of optionNamesFor(task, id)) {
-      const opt = optionMap.value.get(optName)
-      if (!opt || opt.type !== 'checkbox') continue
-      if (!isMaaFWOptionActiveFor(opt, controllerName.value, resourceName.value)) continue
-      const state = getCheckboxCountState(opt, resolveMaaFWCheckboxValue(opt, values[optName]))
-      if (state?.violation) {
-        set.add(id)
-        break
-      }
-    }
+    const violations = findMaaFWCheckboxCountViolations(
+      optionNamesFor(task, id), optionMap.value, snapshot.value.taskOptions[id], context
+    )
+    if (violations.length) set.add(id)
   }
   return set
 })
@@ -379,6 +378,7 @@ function handleAddTask(path: string[] | undefined) {
       taskOrder: [...order.filter(pretask), ...order.filter(id => !pretask(id))],
       taskChecked: { ...next.taskChecked, ...Object.fromEntries(ids.map(id => [id, true])) },
     })
+    forgetNewTask(taskName)
     select(ids[0])
   })
 }
@@ -443,7 +443,7 @@ function setTaskOptions(values: MaaFWTaskSnapshot['taskOptions'][string]) {
 function commitLabel() {
   const id = renameTaskId.value
   const task = taskFor(id)
-  if (!renameOpen.value || !task || disabled.value) return
+  if (!renameOpen.value || !task || disabled.value || working.value) return
   const taskLabels = withMaaFWTaskLabel(snapshot.value.taskLabels, id, labelDraft.value, task.label || task.name)
   return run(async () => {
     await save({ ...snapshot.value, taskLabels })
@@ -494,31 +494,6 @@ function onShellImported(next: MaaFWTaskSnapshot, maskedGlobalInputs: Record<str
 
 <template>
   <a-form layout="vertical" class="mss-panel">
-    <a-alert v-if="error" type="error" show-icon closable :message="error" @close="error = ''" />
-
-    <SectionCard v-if="context" variant="plain" :title="t('mss.planMode')">
-      <a-row :gutter="24" align="top">
-        <a-col :xs="24" :md="12">
-          <MSSPlanModeField
-            :mode="context.planMode"
-            :plans="context.plans"
-            :queued-task-count="knownTaskCount"
-            :disabled="disabled"
-            :t="t"
-            @change="savePlanMode"
-          />
-        </a-col>
-        <a-col :xs="24" :md="12" class="mss-activity-col">
-          <MSSActivityFirstField
-            :enabled="activityFirst"
-            :disabled="disabled"
-            :t="t"
-            @change="saveActivityFirst"
-          />
-        </a-col>
-      </a-row>
-    </SectionCard>
-
     <SectionCard variant="plain" :title="t('queueConfiguration')">
       <template #actions>
         <a-space>
@@ -544,19 +519,47 @@ function onShellImported(next: MaaFWTaskSnapshot, maskedGlobalInputs: Record<str
 
       <a-alert type="info" show-icon class="queue-hint" :message="t('mss.queueHint')" />
 
+      <template v-if="context">
+        <MSSPlanModeField
+          :mode="context.planMode"
+          :plans="context.plans"
+          :queued-task-count="knownTaskCount"
+          :disabled="disabled"
+          :t="t"
+          @change="savePlanMode"
+        />
+        <MSSActivityFirstField
+          :enabled="activityFirst"
+          :disabled="disabled"
+          :t="t"
+          @change="saveActivityFirst"
+        />
+      </template>
+
       <div v-if="loadingContext" class="task-loading">
         <a-spin :tip="t('loadingInterface')">
           <a-alert type="info" show-icon :message="t('loadingInterface')" />
         </a-spin>
       </div>
-      <NoData v-else-if="!preview" :description="t('projectRequired')" class="task-empty" />
+      <NoData v-else-if="!preview" class="task-empty" :description="t('projectRequired')">
+        <a-button v-if="panel.openScriptSettings" @click="panel.openScriptSettings()">
+          {{ t('openScriptSettings') }}
+        </a-button>
+      </NoData>
 
       <a-row v-else :gutter="24" class="task-editor-layout">
         <a-col :xs="24" :lg="9" class="task-list-column">
           <div class="column-header">
             <span class="column-title">{{ t('queue') }}</span>
             <div class="column-actions">
-              <a-button type="link" size="small" :disabled="disabled" @click="templateModalOpen = true">
+              <!-- 模板全部失效时空队列里的卡片都套用不了，仍要能进弹窗改名、删除 -->
+              <a-button
+                v-if="visibleOrder.length || queueTemplates.length"
+                type="link"
+                size="small"
+                :disabled="disabled"
+                @click="templateModalOpen = true"
+              >
                 {{ t('queueTemplate') }}
               </a-button>
               <a-cascader
@@ -571,7 +574,10 @@ function onShellImported(next: MaaFWTaskSnapshot, maskedGlobalInputs: Record<str
                 :disabled="disabled || !available.length"
                 @change="handleAddTask"
               >
-                <template #suffixIcon><PlusOutlined /></template>
+                <template #suffixIcon>
+                  <MaaFWNewBadge v-if="hasNewTasks" />
+                  <PlusOutlined v-else />
+                </template>
               </a-cascader>
             </div>
           </div>
@@ -717,37 +723,10 @@ function onShellImported(next: MaaFWTaskSnapshot, maskedGlobalInputs: Record<str
         @press-enter="commitLabel"
       />
     </AppModal>
-
-    <SectionCard variant="plain" :title="t('deviceOverrides')">
-      <a-row :gutter="24">
-        <a-col v-if="!controller || controller.type === 'Adb'" :xs="24" :md="12">
-          <ConfigField :panel="panel" group="Device" field="AdbAddress" />
-        </a-col>
-        <a-col
-          v-if="!controller || controller.type === 'Win32' || controller.type === 'Gamepad'"
-          :xs="24"
-          :md="12"
-        >
-          <ConfigField :panel="panel" group="Device" field="HWnd" kind="number" :min="0" />
-        </a-col>
-        <template v-if="!controller || controller.type === 'PlayCover'">
-          <a-col :xs="24" :md="12">
-            <ConfigField :panel="panel" group="Device" field="PlayCoverAddress" />
-          </a-col>
-          <a-col :xs="24" :md="12">
-            <ConfigField :panel="panel" group="Device" field="PlayCoverUuid" />
-          </a-col>
-        </template>
-      </a-row>
-    </SectionCard>
   </a-form>
 </template>
 
 <style scoped>
-.mss-activity-col {
-  padding-top: 28px;
-}
-
 .queue-hint {
   margin-bottom: 8px;
 }
@@ -838,10 +817,6 @@ function onShellImported(next: MaaFWTaskSnapshot, maskedGlobalInputs: Record<str
 
 /* 与 :lg 断点对齐：栅格在 992px 以下就折成上下两块，定高要在同一宽度放开，否则两栏叠在 640px 里溢出 */
 @media (max-width: 991px) {
-  .mss-activity-col {
-    padding-top: 0;
-  }
-
   .column-header {
     flex-direction: column;
     align-items: stretch;

@@ -18,7 +18,7 @@
             :disabled="disabled || template.entries.length === 0"
             @click="emit('applyQueueTemplate', template.name)"
           >
-            {{ t('apply') }}
+            {{ t('queueTemplateApply') }}
           </a-button>
         </template>
       </MaaFWQueueCard>
@@ -39,7 +39,7 @@
         <template #actions>
           <a-tooltip v-if="template.unavailable" :title="t('presetUnavailable')">
             <span class="preset-apply-disabled">
-              <a-button type="primary" disabled>{{ t('apply') }}</a-button>
+              <a-button type="primary" disabled>{{ t('applyPreset2') }}</a-button>
             </span>
           </a-tooltip>
           <a-button
@@ -48,7 +48,7 @@
             :disabled="disabled"
             @click="emit('applyPresetTemplate', template.preset.name)"
           >
-            {{ t('apply') }}
+            {{ t('applyPreset2') }}
           </a-button>
         </template>
       </MaaFWQueueCard>

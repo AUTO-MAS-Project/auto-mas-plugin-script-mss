@@ -4,9 +4,7 @@ import { provideOperationFeedback } from '../../shared/operationFeedback'
 import { panelTranslator } from '../../shared/translatePanel'
 import { requestEditor } from '../../shared/requestEditor'
 import { useRequireSaved } from '../../shared/requireSaved'
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { ReloadOutlined } from '@ant-design/icons-vue'
-import { SectionCard } from '@auto-mas/ui'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import MSSPlanCell from './MSSPlanCell.vue'
 import { difficultyLimit, fields, planGroups, type PlanContext, type PlanKey } from './planSlots'
 
@@ -14,7 +12,7 @@ const props = defineProps<{ panel: PluginPanelContext }>()
 const { panel } = props
 const t = panelTranslator(panel)
 const requireSaved = useRequireSaved(t)
-const { disabled, error, report, working, run } = provideOperationFeedback(
+const { disabled, report, run } = provideOperationFeedback(
   () => panel.locked.value || panel.busy.value,
   message => panel.notify('error', message)
 )
@@ -61,15 +59,7 @@ async function reload() {
 
 onMounted(() => void run(reload))
 
-watch(
-  () => [panel.configRevision.value, config.value.Info?.Mode, config.value.Info?.RotateDays],
-  ([revision], [previousRevision, mode, rotateDays]) => {
-    if (revision === previousRevision && (mode !== undefined || rotateDays !== undefined)) {
-      void reload().catch(report)
-    }
-  }
-)
-
+// 模式和轮换天数由宿主计划表头编辑，保存后也走这里换表格的列。
 const stopReloadListener = panel.onConfigReloaded(() => {
   void reload().catch(report)
 })
@@ -94,85 +84,60 @@ function groupFor(row: string, column: string) {
 
 <template>
   <a-form layout="vertical" class="mss-panel">
-    <a-alert
-      v-if="error"
-      type="error"
-      show-icon
-      closable
-      :message="error"
-      @close="error = ''"
+    <a-radio-group
+      v-model:value="view"
+      button-style="solid"
+      size="small"
+      class="mss-plan-view"
+      :disabled="disabled || contextPending"
     >
-      <template #action>
-        <a-button size="small" :disabled="working" @click="run(reload)">
-          {{ t('refreshPreview') }}
-        </a-button>
-      </template>
-    </a-alert>
+      <a-radio-button value="config">{{ t('plan.config') }}</a-radio-button>
+      <a-radio-button value="simple">{{ t('plan.simple') }}</a-radio-button>
+    </a-radio-group>
 
-    <SectionCard variant="plain" :title="t('mss.planMode')">
-      <template #actions>
-        <a-space wrap>
-          <a-radio-group
-            v-model:value="view"
-            button-style="solid"
-            size="small"
-            :disabled="disabled || contextPending"
-          >
-            <a-radio-button value="config">{{ t('plan.config') }}</a-radio-button>
-            <a-radio-button value="simple">{{ t('plan.simple') }}</a-radio-button>
-          </a-radio-group>
-          <a-button
-            size="small"
-            :disabled="disabled || contextPending"
-            :loading="working || contextPending"
-            @click="run(reload)"
-          >
-            <template #icon><ReloadOutlined /></template>
-            {{ t('refreshPreview') }}
-          </a-button>
-        </a-space>
-      </template>
+    <a-spin v-if="!context && contextPending" />
 
-      <a-spin v-if="!context && contextPending" />
-
-      <div
-        v-else-if="context"
-        class="mss-plan-scroll"
-        role="region"
-        :aria-label="t('plan.config')"
-        tabindex="0"
-      >
-        <table class="mss-plan-table">
-          <thead>
-            <tr>
-              <th scope="col">{{ t(view === 'config' ? 'plan.field' : 'plan.time') }}</th>
-              <th v-for="column in columns" :key="column" scope="col">
-                {{ view === 'config' ? groupLabel(column) : t('plan.' + column) }}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in rows" :key="row">
-              <th scope="row">{{ view === 'config' ? t('plan.' + row) : groupLabel(row) }}</th>
-              <td v-for="column in columns" :key="column">
-                <MSSPlanCell
-                  :field="fieldFor(row, column)"
-                  :slot-value="slotValue(groupFor(row, column))"
-                  :stages="context.stages"
-                  :label="`${groupLabel(groupFor(row, column))} · ${t('plan.' + fieldFor(row, column))}`"
-                  :disabled="disabled || contextPending || !canEdit(groupFor(row, column))"
-                  @change="edit(groupFor(row, column), $event)"
-                />
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </SectionCard>
+    <div
+      v-else-if="context"
+      class="mss-plan-scroll"
+      role="region"
+      :aria-label="t('plan.config')"
+      tabindex="0"
+    >
+      <table class="mss-plan-table">
+        <thead>
+          <tr>
+            <th scope="col">{{ t(view === 'config' ? 'plan.field' : 'plan.time') }}</th>
+            <th v-for="column in columns" :key="column" scope="col">
+              {{ view === 'config' ? groupLabel(column) : t('plan.' + column) }}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="row in rows" :key="row">
+            <th scope="row">{{ view === 'config' ? t('plan.' + row) : groupLabel(row) }}</th>
+            <td v-for="column in columns" :key="column">
+              <MSSPlanCell
+                :field="fieldFor(row, column)"
+                :slot-value="slotValue(groupFor(row, column))"
+                :stages="context.stages"
+                :label="`${groupLabel(groupFor(row, column))} · ${t('plan.' + fieldFor(row, column))}`"
+                :disabled="disabled || contextPending || !canEdit(groupFor(row, column))"
+                @change="edit(groupFor(row, column), $event)"
+              />
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
   </a-form>
 </template>
 
 <style scoped>
+.mss-plan-view {
+  align-self: flex-end;
+}
+
 .mss-plan-scroll {
   overflow-x: auto;
   border: 1px solid var(--ant-color-border-secondary);

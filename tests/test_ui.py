@@ -27,7 +27,7 @@ from maafw_interface.host.services import PROJECT_VIEW_ENSURE, Reply
 from maafw_interface.native.layout import view_dir
 
 import mss_adapter
-from mss_adapter import shell_api
+from mss_adapter import panel_api, services, shell_api
 from mss_adapter.config import MSSConfig, MSSPlanConfig
 from mss_adapter.plugin import Plugin as Adapter
 
@@ -101,6 +101,7 @@ async def mount_frontend(monkeypatch, *, script_payload=None):
         for item in frontend.bindings
     ] == [
         ("script", "MSS", None, "script"),
+        ("setup", "MSS", None, "script"),
         ("user", "MSS", None, "user"),
         ("plan", None, "MSSPlanConfig", "plan"),
     ]
@@ -151,10 +152,6 @@ async def test_built_panels_served_for_native_mount(monkeypatch, tmp_path):
         assert panel["project"] and panel["queue"] and panel["plan"]["TribulationStage"]
         assert panel["mss"]["planHint"]
         plugin = messages["plugins"][NAME]
-        plan = plugin["plan"]["config"]["Info"]
-        for field in ("Name", "Mode", "RotateDays"):
-            assert plan[field]["label"] and plan[field]["tip"]
-        assert set(plan["Mode"]["options"]) == {"ALL", "Weekly", "Rotate"}
         update = plugin["config"]["Update"]
         for field in (
             "PackageMode",
@@ -210,9 +207,11 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
         script_url = f"{editor}/script/{script_id}"
         user_url = f"{editor}/user/{script_id}/{user_id}"
         assert (await client.get(script_url, headers=headers)).json() == {
-            "path": None,
+            "embedded": None,
             "preferAdb": False,
+            "emulatorType": None,
             "preview": None,
+            "previewError": "",
         }
         plan_url = f"{editor}/plan/{plan_id}"
         assert (await client.get(user_url, headers=headers)).status_code == 403
@@ -220,7 +219,7 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
         headers["X-Plugin-Ui-Page"] = "user"
         response = await client.get(user_url, headers=headers)
         assert response.status_code == 200, response.text
-        options = [{"label": plan.Info.Name, "value": plan_id}]
+        options = [{"label": plan.info.name, "value": plan_id}]
         assert response.json()["plans"] == options
         assert (
             await client.get(f"{user_url}/plans", headers=headers)
@@ -231,7 +230,7 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
             json={"planMode": plan_id},
         )
         assert response.status_code == 200, response.text
-        assert user.Info.PlanMode == plan_uid
+        assert user.info.plan_mode == plan_uid
         templates = script.Task.Templates
         response = await client.put(
             f"{user_url}/templates",
@@ -248,13 +247,13 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
                 "userId": user_id,
                 "data": {
                     "Device": {"AdbAddress": "127.0.0.1:5555"},
-                    "Info": {"IfActivityFirst": False},
+                    "info": {"if_activity_first": False},
                 },
             },
         )
         assert response.status_code == response.json()["code"] == 200, response.text
         assert user.Device.AdbAddress == "127.0.0.1:5555"
-        assert user.Info.IfActivityFirst is False
+        assert user.info.if_activity_first is False
         backup = await Config.ensure_config_backup(script_id, user_id, "mas")
         assert backup["created"]
         preview = await Config.get_config_backup_preview(
@@ -277,10 +276,121 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
         )
         assert result.status_code == result.json()["code"] == 200, result.text
         assert plan.ALL.Key.FightTimes == 3
+        # 名称、模式和轮换天数由宿主页头保存
+        result = await client.post(
+            "/api/plan/update",
+            json={
+                "planId": plan_id,
+                "data": {"info": {"name": "轮换", "mode": "Rotate", "rotate_days": 3}},
+            },
+        )
+        assert result.status_code == result.json()["code"] == 200, result.text
+        context = (await client.get(plan_url, headers=headers)).json()
+        assert (context["mode"], context["rotateDays"]) == ("Rotate", 3)
+        hints = {hint["field"] for hint in plan.ui.hints["info"]}
+        assert hints == {"name", "mode", "rotate_days"}
         headers["X-Plugin-Ui-Page"] = "user"
         headers["X-Plugin-Ui-Activation"] = "stale"
         assert (await client.get(user_url, headers=headers)).status_code == 409
         assert all(not path.startswith(editor) for path in app.openapi()["paths"])
+
+
+@pytest.mark.asyncio
+async def test_script_panel_forwards_project_services(monkeypatch, tmp_path):
+    app, frontend = await mount_frontend(monkeypatch)
+    script_uid, _ = await Config.add_script(
+        "MSS", payload={"Info": {"Path": str(tmp_path)}}
+    )
+    script_id = str(script_uid)
+    setup = config_editor_context(Config.ScriptConfig[script_uid]).frontendSurfaces
+    assert setup["setup"].pageId == "script"
+
+    calls = []
+    replies = {
+        services.PROJECT_STATUS: Reply(ok=True, data={"data": {"copyHealthy": True}}),
+        services.PROJECT_IMPORT: Reply(ok=True, data={"job_id": "import"}),
+        services.ENV_PREPARE: Reply(ok=False, code="request_failed", message="正忙"),
+        "maafw.job.v2.poll": Reply(
+            ok=True, data={"events": [], "cursor": 3, "done": True, "result": {}}
+        ),
+        "maafw.job.v2.close": Reply(ok=True),
+        services.UPDATE_MANUAL: Reply(
+            ok=False,
+            code="request_failed",
+            message="下载失败",
+            data={"job_id": "update", "data": None, "events": []},
+        ),
+        services.UPDATE_JOB: Reply(ok=True, data={"data": {"state": "idle"}}),
+        services.UPDATE_CDK: Reply(ok=True, data={"data": {"status": "ok"}}),
+    }
+
+    class ProjectService:
+        async def call(self, operation, request):
+            calls.append((operation, request))
+            return replies[operation]
+
+        async def run(self, operation, request):
+            assert operation == PROJECT_VIEW_ENSURE
+            return Reply(ok=False, message="项目副本已损坏")
+
+    monkeypatch.setattr(panel_api, "client", lambda _: ProjectService())
+    editor = f"http://test/api/plugin/{NAME}/editor/script/{script_id}"
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url=editor,
+        headers={
+            "X-Plugin-Ui-Provider": NAME,
+            "X-Plugin-Ui-Activation": frontend.activation_id,
+            "X-Plugin-Ui-Page": "script",
+        },
+    ) as client:
+        # 读不出项目时页面照常打开，带上原因
+        context = (await client.get(editor)).json()
+        assert context["preview"] is None
+        assert context["previewError"] == "项目副本已损坏"
+        assert context["embedded"] == {"copyHealthy": True}
+
+        response = await client.post("/project", json={"path": "D:/project"})
+        assert response.json() == {"job_id": "import"}
+        assert (await client.post("/sync")).json() == {"job_id": "import"}
+        response = await client.post("/environment", json={"force": True})
+        assert (response.status_code, response.json()["detail"]) == (409, "正忙")
+        assert (await client.get("/job/import?cursor=2")).json()["cursor"] == 3
+
+        # 更新失败不是接口失败，面板要拿作业 ID 收尾
+        response = await client.post("/update", json={"action": "apply"})
+        assert response.status_code == 200
+        assert response.json() == {
+            "ok": False,
+            "message": "下载失败",
+            "job_id": "update",
+            "data": None,
+            "events": [],
+        }
+        replies[services.UPDATE_MANUAL] = Reply(ok=False, code="service_unavailable")
+        response = await client.post("/update", json={"action": "check"})
+        assert response.status_code == 503
+        assert (await client.get("/update/job")).json() == {"state": "idle"}
+        response = await client.post("/mirror-cdk", json={"cdk": "key"})
+        assert response.json() == {"status": "ok"}
+        assert (await client.get("/global-cdk")).json() == {
+            "cdk": Config.setting.Update.MirrorChyanCDK
+        }
+
+    script = {"script_id": script_id}
+    assert calls == [
+        (services.PROJECT_STATUS, script),
+        (services.PROJECT_IMPORT, script | {"source_path": "D:/project"}),
+        (services.PROJECT_IMPORT, script | {"source_path": None}),
+        (services.ENV_PREPARE, script | {"force": True}),
+        ("maafw.job.v2.poll", {"job_id": "import", "cursor": 2, "wait": 1}),
+        ("maafw.job.v2.close", {"job_id": "import"}),
+        (services.UPDATE_MANUAL, script | {"action": "apply"}),
+        (services.UPDATE_MANUAL, script | {"action": "check"}),
+        (services.UPDATE_JOB, script),
+        (services.UPDATE_CDK, script | {"cdk": "key"}),
+    ]
+    assert set(replies) <= set(Adapter.requires)
 
 
 @pytest.mark.asyncio

@@ -66,9 +66,15 @@ class Plugin(OwnerServiceMixin, ScriptAdapterPlugin):
         "maafw.project.v2.confirm",
         "maafw.project.v2.repair",
         "maafw.project.v2.finish",
+        "maafw.project.v2.status",
+        "maafw.project.v2.import",
         "maafw.update.v2.discover",
         "maafw.update.v2.apply",
+        "maafw.update.v2.manual",
+        "maafw.update.v2.manual_job",
+        "maafw.update.v2.mirror_cdk",
         "maafw.runtime.v2.check",
+        "maafw.runtime.v2.prepare",
         "maafw.run.v2.pretask",
         "maafw.run.v2.plan",
         "maafw.run.v2.finish",
@@ -134,7 +140,7 @@ class Plugin(OwnerServiceMixin, ScriptAdapterPlugin):
         return await super().owner_project_ready(request)
 
     async def pre_enable(self) -> None:
-        """挂关联集合：账号的计划表引用（``Info.PlanMode``）与 ``config_view.plan_slot`` 都经它取。"""
+        """挂关联集合：账号的计划表引用（``info.plan_mode``）与 ``config_view.plan_slot`` 都经它取。"""
         refs = {
             "PlanConfig": Config.PlanConfig,
             "games": Config.GameConfig,

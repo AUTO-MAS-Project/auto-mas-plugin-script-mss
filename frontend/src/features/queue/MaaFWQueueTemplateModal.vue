@@ -17,7 +17,7 @@
         v-if="activeTab === 'mine'"
         type="dashed"
         class="queue-template-save-button"
-        :disabled="disabled || draft.length === 0"
+        :disabled="modalDisabled || draft.length === 0"
         @click="openSaveDialog"
       >
         <template #icon>
@@ -41,13 +41,13 @@
           <template #actions>
             <a-button
               type="primary"
-              :disabled="disabled || template.entries.length === 0"
+              :disabled="modalDisabled || template.entries.length === 0"
               @click="emit('applyQueueTemplate', template.name)"
             >
-              {{ t('apply') }}
+              {{ t('queueTemplateApply') }}
             </a-button>
             <a-dropdown v-bind="dropdownPopup" :trigger="['click']">
-              <a-button :disabled="disabled" :aria-label="t('more')">
+              <a-button :disabled="modalDisabled" :aria-label="t('more')">
                 <template #icon>
                   <EllipsisOutlined />
                 </template>
@@ -85,16 +85,16 @@
             :title="t('presetUnavailable')"
           >
             <span class="preset-apply-disabled">
-              <a-button type="primary" disabled>{{ t('apply') }}</a-button>
+              <a-button type="primary" disabled>{{ t('applyPreset2') }}</a-button>
             </span>
           </a-tooltip>
           <a-button
             v-else
             type="primary"
-            :disabled="disabled"
+            :disabled="modalDisabled"
             @click="emit('applyPresetTemplate', template.preset.name)"
           >
-            {{ t('apply') }}
+            {{ t('applyPreset2') }}
           </a-button>
         </template>
       </MaaFWQueueCard>
@@ -108,7 +108,7 @@
     layer="nested"
     :title="
       nameDialogMode === 'save'
-        ? t('saveTemplate')
+        ? t('queueTemplateSaveTitle')
         : t('rename')
     "
     :ok-text="t('save')"
@@ -120,7 +120,7 @@
     <div class="queue-template-name-label">{{ t('templateName') }}</div>
     <a-input
       v-model:value="nameDraft"
-      :disabled="disabled"
+      :disabled="modalDisabled"
       :status="nameProblem === 'duplicate' ? 'error' : undefined"
       @press-enter="submitName"
     />
@@ -167,6 +167,8 @@ const props = defineProps<{
   renameTemplate: (name: string, nextName: string) => Promise<void>
 }>()
 const { run, disabled, working } = useOperationFeedback()
+// 弹窗挂在页面外，保存时宿主锁不到这里，由弹窗自己挡住重复点击
+const modalDisabled = computed(() => disabled.value || working.value)
 
 const emit = defineEmits<{
   'update:open': [value: boolean]
@@ -213,7 +215,7 @@ const nameProblem = computed(() =>
 )
 
 const canSubmitName = computed(() => {
-  if (disabled.value || nameProblem.value) return false
+  if (modalDisabled.value || nameProblem.value) return false
   if (nameDialogMode.value === 'save') return props.draft.length > 0
   return nameDraft.value.trim() !== renamingName.value
 })
@@ -243,7 +245,7 @@ const submitName = () => {
 }
 
 const confirmDelete = async (name: string) => {
-  if ((await props.panel.confirm({ message: t('confirmRemoveTemplate'), danger: true })).confirmed) {
+  if ((await props.panel.confirm({ message: t('queueTemplateDeleteConfirm', { name }), danger: true })).confirmed) {
     emit('deleteQueueTemplate', name)
   }
 }

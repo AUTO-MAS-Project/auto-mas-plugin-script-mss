@@ -54,6 +54,8 @@
       width="28"
       height="28"
       class="task-icon"
+      @error="hideBrokenMaaFWIcon"
+      @load="showLoadedMaaFWIcon"
     />
     <div class="task-main">
       <span class="task-title">
@@ -104,6 +106,7 @@
 
 <script setup lang="ts">
 import { panelTranslator } from '../../shared/translatePanel'
+import { hideBrokenMaaFWIcon, showLoadedMaaFWIcon } from './maafwIconImage'
 import { useQueuePanel } from './queuePanel'
 import { maafwQueueEntryTitle, type MaaFWQueueEntry } from './maafwTaskSnapshot'
 import { computed } from 'vue'
@@ -148,19 +151,8 @@ const emit = defineEmits<{
 const t = panelTranslator(useQueuePanel())
 const title = computed(() => maafwQueueEntryTitle(props.entry))
 
-// 星期的简称，周一到周日
-const WEEKDAY_SHORT_KEYS = [
-  'day1',
-  'day2',
-  'day3',
-  'day4',
-  'day5',
-  'day6',
-  'day7',
-] as const
-
 const weekdayNames = computed(() =>
-  (props.weekdays ?? []).map(day => t(WEEKDAY_SHORT_KEYS[day - 1]))
+  (props.weekdays ?? []).map(day => t('queueTaskWeekdaysShort' + day))
 )
 
 const lampLabel = computed(() => {

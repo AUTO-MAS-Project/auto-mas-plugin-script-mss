@@ -18,9 +18,9 @@ async def test_plan_reference_survives_script_then_plan_reload(monkeypatch, tmp_
     pid, _ = await Config.add_plan("MSSPlanConfig")
     sid, _ = await Config.add_script("MSS")
     uid, user = await Config.add_user(
-        str(sid), payload={"Info": {"PlanMode": str(pid)}}
+        str(sid), payload={"info": {"plan_mode": str(pid)}}
     )
-    assert user.Info.PlanMode == pid
+    assert user.info.plan_mode == pid
 
     spec = spec_from_file_location(config.__name__, config.__file__)
     assert spec is not None and spec.loader is not None
@@ -32,12 +32,12 @@ async def test_plan_reference_survives_script_then_plan_reload(monkeypatch, tmp_
     # 按宿主 ScriptAdapterRuntime 的实际顺序重建。此时计划表仍是旧类的实例。
     Config.ScriptConfig.reload_type(fresh.MSSConfig)
     await Config.ScriptConfig.commit()
-    assert Config.ScriptConfig[sid].users[uid].Info.PlanMode == pid
+    assert Config.ScriptConfig[sid].users[uid].info.plan_mode == pid
     Config.PlanConfig.reload_type(fresh.MSSPlanConfig)
     await Config.PlanConfig.commit()
     assert isinstance(Config.PlanConfig[pid], fresh.MSSPlanConfig)
     current = Config.ScriptConfig[sid].users[uid]
-    assert current.Info.PlanMode == pid
+    assert current.info.plan_mode == pid
 
     class OtherPlanConfig(PlanEntry):
         pass
@@ -46,12 +46,12 @@ async def test_plan_reference_survives_script_then_plan_reload(monkeypatch, tmp_
     await Config.PlanConfig.commit()
     foreign_id = Config.PlanConfig.add(OtherPlanConfig)
     await Config.PlanConfig.commit()
-    current.Info.PlanMode = foreign_id
+    current.info.plan_mode = foreign_id
     await current.commit()
-    assert current.Info.PlanMode == "Fixed"
-    current.Info.PlanMode = pid
+    assert current.info.plan_mode == "Fixed"
+    current.info.plan_mode = pid
     await current.commit()
-    assert current.Info.PlanMode == pid
+    assert current.info.plan_mode == pid
     Config.PlanConfig.remove(pid)
     await Config.PlanConfig.commit()
-    assert current.Info.PlanMode == "Fixed"
+    assert current.info.plan_mode == "Fixed"

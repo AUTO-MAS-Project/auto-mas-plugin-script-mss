@@ -88,7 +88,7 @@ def mss_arrange_head(
     """前半段：套计划表，并记下后半段要不要活动排期。不改入参。
 
     ``plan_key`` 是账号引用的计划表今天那一格（``Fixed`` 或取不到时为 None）；``if_activity_first`` 是
-    ``Info.IfActivityFirst`` 的原值（只有 ``False`` 算关）。
+    ``info.if_activity_first`` 的原值（只有 ``False`` 算关）。
     """
 
     name_of = _name_reader(interface_model)

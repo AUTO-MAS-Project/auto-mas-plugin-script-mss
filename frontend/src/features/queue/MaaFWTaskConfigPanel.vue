@@ -118,7 +118,7 @@ const missingSettings = computed(() => props.task ? [] : describeMaaFWMissingTas
     </div>
   </div>
   <div v-else class="task-option-empty">
-    <NoData :description="t('chooseTask')" />
+    <NoData :description="t('pickTaskLeftConfigure')" />
   </div>
 </template>
 
