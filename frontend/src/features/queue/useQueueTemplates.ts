@@ -1,7 +1,7 @@
 import type { PluginPanelContext } from '@auto-mas/host'
 import { panelTranslator } from '../../shared/translatePanel'
 import { requestEditor } from '../../shared/requestEditor'
-import { computed, ref, type Ref } from 'vue'
+import { computed, ref, watch, type Ref } from 'vue'
 import type { MaaFWInterfacePreviewData, MaaFWTaskInfo, MaaFWTaskSnapshot } from '../../shared/types'
 import {
   buildProjectPresetAppliedSnapshot,
@@ -10,6 +10,7 @@ import {
 } from './maafwPresetQueue'
 import {
   buildMaaFWQueueReplacement,
+  countMaaFWQueueReplacementImports,
   describeMaaFWQueueSource,
   maafwPasswordFields,
   type MaaFWQueueSource,
@@ -48,7 +49,8 @@ export function useQueueTemplates({
   const sourceContext = computed(() => ({
     taskByName: tasks.value,
     availableTaskByName: new Map(available.value.map(task => [task.name, task])),
-    isManagedTask: (task: MaaFWTaskInfo) => !!task.unselectableReason || task.entry === 'MXU_PRETASK',
+    // MSS 没有受管任务：前置任务照常进模板、能从其他账号导入
+    isManagedTask: () => false,
     passwordFields: maafwPasswordFields(preview.value?.options ?? []),
     displayName: (task: MaaFWTaskInfo) => task.label || task.name,
   }))
@@ -61,15 +63,23 @@ export function useQueueTemplates({
       normalizeTaskSnapshot(snapshot, preview.value, { keepMissing: true }), sourceContext.value
     ),
   })))
+  /** 当前用不了的预设置灰列出，卡片上的任务按全部可选任务算，否则卡片是空的 */
+  const selectableTaskByName = computed(() =>
+    new Map([...tasks.value].filter(([, task]) => !task.unselectableReason))
+  )
   const presetTemplates = computed(() => (preview.value?.presets ?? []).flatMap(preset => {
     const supported = isPresetAvailableForController(preset, controllerName.value)
       && (!preset.resource?.length || preset.resource.includes(resourceName.value))
     const source = normalizeTaskSnapshot(preset.snapshot, preview.value)
     const queue = selectPresetTemplateQueue(
-      source.taskOrder, preset.snapshot, sourceContext.value.availableTaskByName, tasks.value, pretask
+      source.taskOrder,
+      preset.snapshot,
+      supported ? sourceContext.value.availableTaskByName : selectableTaskByName.value,
+      tasks.value,
+      pretask
     )
-    if (supported && !queue) return []
-    const entries = queue ? [...queue.pretaskEntries, ...queue.entries] : []
+    if (!queue) return []
+    const entries = [...queue.pretaskEntries, ...queue.entries]
     const chips = entries.map(({ id, task }) => ({ id, label: task.label || task.name }))
     return [{ preset, source, queue, chips, unavailable: !supported }]
   }))
@@ -92,7 +102,7 @@ export function useQueueTemplates({
   function applyPresetTemplate(name: string) {
     return run(async () => {
       const item = presetTemplates.value.find(item => item.preset.name === name)
-      if (!item?.queue || item.unavailable || !(await confirmPresetReplace())) return
+      if (!item || item.unavailable || !(await confirmPresetReplace())) return
       const { queue, source } = item
       const next = buildProjectPresetAppliedSnapshot(
         queue.entries, source.taskOptions, queue.pretasks, queue.pretaskEntries,
@@ -106,31 +116,44 @@ export function useQueueTemplates({
     })
   }
 
-  async function saveQueueReplacement(source: MaaFWQueueSource) {
+  /** 用来源的队列替换当前队列，返回实际导入的任务数 */
+  async function replaceQueue(source: MaaFWQueueSource) {
+    const count = countMaaFWQueueReplacementImports(source, snapshot.value, pretask)
     const next = buildMaaFWQueueReplacement(source, snapshot.value, pretask, sourceContext.value.passwordFields)
     await saveQueue({ ...next, globalOptions: snapshot.value.globalOptions }, '')
-    if (source.invalidCount) panel.notify('info', t('unavailableSkipped'))
-  }
-
-  async function replaceQueue(source: MaaFWQueueSource) {
-    if (!(await confirmReplace())) return false
-    await saveQueueReplacement(source)
-    return true
+    return count
   }
 
   function applyQueueTemplate(name: string) {
     return run(async () => {
       const template = queueTemplates.value.find(item => item.name === name)
       if (!template?.entries.length || !(await confirmTemplateReplace())) return
-      await saveQueueReplacement(template)
+      await replaceQueue(template)
       templateModalOpen.value = false
     })
   }
 
-  async function persistTemplates(next: MaaFWQueueTemplate[] | null) {
+  // 模板整个托管共用：别的账号页可能刚改过，打开弹窗时和每次写之前都重读一遍
+  async function readLatestTemplates() {
+    const { templates: latest } = await requestEditor<{ templates: string }>(panel, 'GET')
+    updateTemplates(latest)
+    return latest
+  }
+
+  watch(templateModalOpen, open => {
+    if (open) void run(async () => void (await readLatestTemplates()))
+  })
+
+  async function persistTemplates(
+    mutate: (latest: MaaFWQueueTemplate[]) => MaaFWQueueTemplate[] | null
+  ) {
+    const before = await readLatestTemplates()
+    const latest = parseMaaFWQueueTemplates(before)
+    const next = mutate(latest)
     if (!next) throw new Error(t('invalidTemplateName'))
+    if (next === latest) return
     const result = await requestEditor<{ templates: string }>(panel, 'PUT', '/templates', {
-      before: readTemplates(),
+      before,
       templates: next,
     })
     updateTemplates(result.templates)
@@ -141,15 +164,18 @@ export function useQueueTemplates({
     const copy = buildMaaFWQueueTemplateSnapshot(
       draft.value, taskOptions, sourceContext.value.passwordFields, taskLabels, taskChecked, taskSchedules
     )
-    return persistTemplates(addMaaFWQueueTemplate(templates.value, { name, snapshot: copy }))
+    return persistTemplates(latest => addMaaFWQueueTemplate(latest, { name, snapshot: copy }))
   }
 
   function renameQueueTemplate(name: string, next: string) {
-    return persistTemplates(renameMaaFWQueueTemplate(templates.value, name, next))
+    // 原模板已被别处删掉时只换上最新的列表，不当成重名
+    return persistTemplates(latest =>
+      latest.some(item => item.name === name) ? renameMaaFWQueueTemplate(latest, name, next) : latest
+    )
   }
 
   function deleteQueueTemplate(name: string) {
-    return run(() => persistTemplates(removeMaaFWQueueTemplate(templates.value, name)))
+    return run(() => persistTemplates(latest => removeMaaFWQueueTemplate(latest, name)))
   }
 
   return {

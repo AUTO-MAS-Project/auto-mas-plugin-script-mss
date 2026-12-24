@@ -2,12 +2,13 @@
 import { selectPopup } from '../../shared/popup'
 import { useOperationFeedback } from '../../shared/operationFeedback'
 import { panelTranslator } from '../../shared/translatePanel'
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { NoData } from '@auto-mas/ui'
 import MaaFWDescriptionView from './MaaFWDescriptionView.vue'
 import MaaFWOptionCaseLabel from './MaaFWOptionCaseLabel.vue'
 import MaaFWOptionNotes from './MaaFWOptionNotes.vue'
 import { useMaaFWAssets } from './queuePanel'
+import { hideBrokenMaaFWIcon, showLoadedMaaFWIcon } from './maafwIconImage'
 import { isCheckboxCaseLocked } from './maafwOptionConstraints'
 import {
   activeMaaFWNestedOptionGroups,
@@ -24,6 +25,12 @@ import {
   resolveMaaFWChoiceValue,
   storedMaaFWInputFieldValue,
 } from './maafwOptionValues'
+import {
+  optionDraftKey,
+  parseOptionDraftKey,
+  registerOptionDrafts,
+  retainDraftsForUnchangedFields,
+} from './optionDrafts'
 import type { MaaFWOptionInfo, MaaFWOptionInputInfo, MaaFWTaskOptionValue } from '../../shared/types'
 
 type Values = Record<string, MaaFWTaskOptionValue>
@@ -43,6 +50,14 @@ const t = panelTranslator(panel)
 const searchQuery = ref('')
 const inputDrafts = ref<Record<string, string>>({})
 const passwordDrafts = ref<Record<string, string>>({})
+// 每次保存、配置恢复都会换一份选项值：正在输入的字段没被改动就留着草稿
+watch(
+  () => props.values,
+  (next, previous) => {
+    inputDrafts.value = retainDraftsForUnchangedFields(inputDrafts.value, previous, next)
+    passwordDrafts.value = retainDraftsForUnchangedFields(passwordDrafts.value, previous, next)
+  }
+)
 
 const optionByName = computed(() => new Map(props.options.map(option => [option.name, option])))
 
@@ -51,8 +66,10 @@ const directOptions = computed(() => {
   const result: MaaFWOptionInfo[] = []
   for (const name of props.names) {
     const option = optionByName.value.get(name)
+    // 快捷键整个托管共用一份，在托管页统一设置
     if (
       !option ||
+      option.type === 'hotkey' ||
       seen.has(name) ||
       props.lineage?.includes(name) ||
       !isMaaFWOptionActiveFor(option, props.controller, props.resource)
@@ -76,6 +93,13 @@ const filteredOptions = computed(() => {
 
 const showToolbar = computed(() => !props.lineage && directOptions.value.length >= 6)
 
+// 开关类选项把「是」排在前面：各选项声明的先后不一，照着排的话同一页里「是」会忽左忽右
+function displayCases(option: MaaFWOptionInfo) {
+  if (!option.cases.some(item => ['Yes', 'No', '是', '否'].includes(item.name))) return option.cases
+  const isYes = (name: string) => name === 'Yes' || name === '是'
+  return [...option.cases].sort((left, right) => Number(isYes(right.name)) - Number(isYes(left.name)))
+}
+
 const checked = (option: MaaFWOptionInfo) =>
   resolveMaaFWCheckboxValue(option, props.values[option.name])
 
@@ -89,22 +113,18 @@ function changeCheckboxGroup(option: MaaFWOptionInfo, selected: unknown) {
   return run(() => saveValue(option, ordered))
 }
 
-function draftKey(optionName: string, fieldName: string) {
-  return `${optionName}\0${fieldName}`
-}
-
 function fieldValue(option: MaaFWOptionInfo, field: MaaFWOptionInputInfo) {
   const value = effectiveMaaFWInputFieldValue(field, props.values[option.name])
   return field.password || value.startsWith('mas-dpapi:') ? '' : value
 }
 
 function currentTextValue(option: MaaFWOptionInfo, field: MaaFWOptionInputInfo) {
-  const key = draftKey(option.name, field.name)
+  const key = optionDraftKey(option.name, field.name)
   return key in inputDrafts.value ? inputDrafts.value[key] : fieldValue(option, field)
 }
 
 function setTextDraft(option: MaaFWOptionInfo, field: MaaFWOptionInputInfo, value: string | number | null) {
-  inputDrafts.value = { ...inputDrafts.value, [draftKey(option.name, field.name)]: String(value ?? '') }
+  inputDrafts.value = { ...inputDrafts.value, [optionDraftKey(option.name, field.name)]: String(value ?? '') }
 }
 
 function currentNumberValue(option: MaaFWOptionInfo, field: MaaFWOptionInputInfo) {
@@ -114,7 +134,7 @@ function currentNumberValue(option: MaaFWOptionInfo, field: MaaFWOptionInputInfo
 
 function clearTextDraft(option: MaaFWOptionInfo, field: MaaFWOptionInputInfo) {
   const next = { ...inputDrafts.value }
-  delete next[draftKey(option.name, field.name)]
+  delete next[optionDraftKey(option.name, field.name)]
   inputDrafts.value = next
 }
 
@@ -126,11 +146,19 @@ async function saveField(option: MaaFWOptionInfo, field: MaaFWOptionInputInfo, v
   await saveValue(option, { ...fields, [field.name]: value })
 }
 
+// 草稿和已存值相同、或和没填时显示的项目默认值相同，都算没改（没填的字段不因此被钉成 default）
+function isTextDraftUnchanged(option: MaaFWOptionInfo, field: MaaFWOptionInputInfo, draft: string) {
+  return (
+    draft === storedMaaFWInputFieldValue(props.values[option.name], field.name) ||
+    draft === fieldValue(option, field)
+  )
+}
+
 function commitTextField(option: MaaFWOptionInfo, field: MaaFWOptionInputInfo) {
-  const key = draftKey(option.name, field.name)
+  const key = optionDraftKey(option.name, field.name)
   if (!(key in inputDrafts.value)) return
   const draft = inputDrafts.value[key]
-  if (draft === fieldValue(option, field)) {
+  if (isTextDraftUnchanged(option, field, draft)) {
     clearTextDraft(option, field)
     return
   }
@@ -141,7 +169,7 @@ function commitTextField(option: MaaFWOptionInfo, field: MaaFWOptionInputInfo) {
 }
 
 function commitPasswordField(option: MaaFWOptionInfo, field: MaaFWOptionInputInfo) {
-  const key = draftKey(option.name, field.name)
+  const key = optionDraftKey(option.name, field.name)
   const draft = passwordDrafts.value[key]
   if (!draft) return
   return run(async () => {
@@ -160,12 +188,46 @@ function pick(option: MaaFWOptionInfo, field: MaaFWOptionInputInfo) {
       mode: mode === 'directory' ? 'folder' : 'file',
       defaultPath: fieldValue(option, field),
     })
-    if (path) {
-      await saveField(option, field, path)
-      clearTextDraft(option, field)
-    }
+    if (!path) return
+    // 与手填一样先进草稿：校验不过就留在框里等用户改
+    setTextDraft(option, field, path)
+    await saveField(option, field, path)
+    clearTextDraft(option, field)
   })
 }
+
+function findDraftField(key: string) {
+  const { optionName, inputName } = parseOptionDraftKey(key)
+  const option = optionByName.value.get(optionName)
+  const field = option?.inputs.find(item => item.name === inputName)
+  return option && field ? { option, field } : undefined
+}
+
+// 和已存值不同的文本 / 数字草稿、非空的密码草稿，才算没提交的改动
+function hasPendingDrafts() {
+  return (
+    Object.entries(inputDrafts.value).some(([key, draft]) => {
+      const item = findDraftField(key)
+      return item && !isTextDraftUnchanged(item.option, item.field, draft)
+    }) || Object.values(passwordDrafts.value).some(Boolean)
+  )
+}
+
+// 离开页面前逐个提交草稿：等 props.values 换成刚存的那份再交下一个，否则后一个会盖掉前一个。
+// 校验不过的照常弹提示、留在框里，返回 false 交给页面按未保存处理
+registerOptionDrafts(async () => {
+  for (const key of Object.keys(inputDrafts.value)) {
+    const item = findDraftField(key)
+    if (item) await commitTextField(item.option, item.field)
+    await nextTick()
+  }
+  for (const key of Object.keys(passwordDrafts.value)) {
+    const item = findDraftField(key)
+    if (item) await commitPasswordField(item.option, item.field)
+    await nextTick()
+  }
+  return !hasPendingDrafts()
+})
 
 function nestedGroups(option: MaaFWOptionInfo) {
   return activeMaaFWNestedOptionGroups(option, props.values[option.name])
@@ -193,7 +255,14 @@ function nestedGroups(option: MaaFWOptionInfo) {
     <template v-else>
       <div v-for="option in filteredOptions" :key="option.name" class="mss-option-item">
         <div class="mss-option-label">
-          <img v-if="imageUrl(option.icon)" :src="imageUrl(option.icon)" alt="" class="mss-option-icon" />
+          <img
+            v-if="imageUrl(option.icon)"
+            :src="imageUrl(option.icon)"
+            alt=""
+            class="mss-option-icon"
+            @error="hideBrokenMaaFWIcon"
+            @load="showLoadedMaaFWIcon"
+          />
           {{ option.label || option.name }}
         </div>
 
@@ -207,7 +276,7 @@ function nestedGroups(option: MaaFWOptionInfo) {
               run(() => saveValue(option, e.target.value))
           "
         >
-          <a-radio v-for="item in option.cases" :key="item.name" :value="item.name">
+          <a-radio v-for="item in displayCases(option)" :key="item.name" :value="item.name">
             <MaaFWOptionCaseLabel :case-item="item" />
           </a-radio>
         </a-radio-group>
@@ -253,7 +322,14 @@ function nestedGroups(option: MaaFWOptionInfo) {
           >
             <template #label>
               <span class="mss-input-label">
-                <img v-if="imageUrl(field.icon)" :src="imageUrl(field.icon)" alt="" class="mss-option-icon" />
+                <img
+                  v-if="imageUrl(field.icon)"
+                  :src="imageUrl(field.icon)"
+                  alt=""
+                  class="mss-option-icon"
+                  @error="hideBrokenMaaFWIcon"
+                  @load="showLoadedMaaFWIcon"
+                />
                 {{ field.label || field.name }}
               </span>
             </template>
@@ -270,17 +346,17 @@ function nestedGroups(option: MaaFWOptionInfo) {
             />
             <div v-else-if="field.password" class="mss-inline-field">
               <a-input-password
-                :value="passwordDrafts[draftKey(option.name, field.name)] ?? ''"
+                :value="passwordDrafts[optionDraftKey(option.name, field.name)] ?? ''"
                 :disabled="disabled"
                 autocomplete="new-password"
                 :placeholder="
                   storedMaaFWInputFieldValue(values[option.name], field.name)
                     ? t('configured')
-                    : undefined
+                    : field.description || field.name
                 "
                 @update:value="
                   (val: string) =>
-                    (passwordDrafts = { ...passwordDrafts, [draftKey(option.name, field.name)]: val })
+                    (passwordDrafts = { ...passwordDrafts, [optionDraftKey(option.name, field.name)]: val })
                 "
                 @blur="commitPasswordField(option, field)"
                 @press-enter="commitPasswordField(option, field)"
@@ -289,7 +365,6 @@ function nestedGroups(option: MaaFWOptionInfo) {
                 v-if="storedMaaFWInputFieldValue(values[option.name], field.name)"
                 type="link"
                 size="small"
-                danger
                 :disabled="disabled"
                 @click="run(() => saveField(option, field, ''))"
               >
@@ -298,6 +373,7 @@ function nestedGroups(option: MaaFWOptionInfo) {
             </div>
             <div v-else-if="maafwInputPathKind(field)" class="mss-inline-field">
               <a-input
+                :placeholder="field.default || field.description || field.name"
                 :value="currentTextValue(option, field)"
                 :disabled="disabled"
                 @update:value="(val: string) => setTextDraft(option, field, val)"

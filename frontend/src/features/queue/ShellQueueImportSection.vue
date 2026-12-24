@@ -10,7 +10,7 @@
     v-model:open="modalOpen"
     wrap-class-name="mas-plugin-mss_adapter"
     :title="t('configImport')"
-    :ok-text="t('apply')"
+    :ok-text="t('shellQueueImportOk')"
     :cancel-text="t('cancel')"
     :ok-disabled="!canApply"
     :submitting="applying"
@@ -85,12 +85,12 @@
         <NoData
           v-else-if="!shellLoading"
           class="shell-queue-import-empty"
-          :description="t('noShell')"
+          :description="t('shellQueueImportNone')"
         />
       </a-spin>
     </template>
 
-    <a-alert type="warning" show-icon :message="t('confirmReplace')" />
+    <a-alert type="warning" show-icon :message="t('shellQueueImportNote')" />
   </AppModal>
 </template>
 
@@ -100,7 +100,8 @@ import type { PluginPanelContext } from '@auto-mas/host'
 import { useOperationFeedback } from '../../shared/operationFeedback'
 import { panelTranslator } from '../../shared/translatePanel'
 import { requestEditor } from '../../shared/requestEditor'
-import { computed, ref, shallowRef, useId } from 'vue'
+import { computed, h, ref, shallowRef, useId } from 'vue'
+import { notification } from 'ant-design-vue'
 import { ImportOutlined } from '@ant-design/icons-vue'
 import { AppModal, NoData } from '@auto-mas/ui'
 import type {
@@ -117,7 +118,7 @@ const props = defineProps<{
   panel: PluginPanelContext
   preview: MaaFWInterfacePreviewData
   sourceContext: MaaFWQueueSourceContext
-  replace: (source: ReturnType<typeof describeMaaFWQueueSource>) => Promise<boolean>
+  replace: (source: ReturnType<typeof describeMaaFWQueueSource>) => Promise<number>
 }>()
 const emit = defineEmits<{
   imported: [snapshot: MaaFWTaskSnapshot, maskedGlobalInputs: Record<string, string[]>]
@@ -155,7 +156,7 @@ const userCandidates = computed(() =>
   })).filter(candidate => candidate.chips.length > 0)
 )
 const pickedUser = computed(() => userCandidates.value.find(item => item.userId === pickedUserId.value))
-const canApply = computed(() => !disabled.value && (sourceKind.value === 'users'
+const canApply = computed(() => !disabled.value && !applying.value && (sourceKind.value === 'users'
   ? Boolean(pickedUser.value?.entries.length)
   : Boolean(picked.value) && !shellLoading.value))
 const shownDir = computed(() => pickedDir.value || instances.value[0]?.sourceDir || t('shellDefaultDirectory'))
@@ -165,7 +166,7 @@ const instanceOptions = computed(() => instances.value.map(item => ({
     item.name,
     item.source,
     item.active ? t('shellActive') : '',
-    t('taskCount', { count: item.taskCount ?? 0 }),
+    t('shellQueueImportTaskCount', { count: item.taskCount ?? 0 }),
   ].filter(Boolean).join(' · '),
 })))
 
@@ -199,7 +200,7 @@ async function openDialog() {
   picked.value = ''
   autoPick = true
   await Promise.all([loadUsers(), scanShell()])
-  if (autoPick && !userCandidates.value.some(item => item.entries.length) && instances.value.length) {
+  if (autoPick && !userCandidates.value.length && instances.value.length) {
     sourceKind.value = 'shell'
   }
 }
@@ -215,10 +216,12 @@ function apply() {
   return run(async () => {
     if (sourceKind.value === 'users') {
       const candidate = pickedUser.value
-      if (candidate && await props.replace(candidate)) modalOpen.value = false
+      if (!candidate) return
+      const count = await props.replace(candidate)
+      modalOpen.value = false
+      panel.notify('success', t('shellImportDone', { count }))
       return
     }
-    if (!((await panel.confirm({ message: t('confirmReplace') })).confirmed)) return
     const { data } = await requestEditor<{
       data: {
         result: MaaFWShellInstanceImportItem
@@ -232,8 +235,14 @@ function apply() {
     emit('imported', data.snapshot, data.maskedGlobalInputs)
     modalOpen.value = false
     panel.notify('success', t('shellImportDone', { count: data.result.importedTaskCount ?? 0 }))
-    if (data.result.skipped?.length) {
-      panel.notify('warning', t('shellImportSkipped', { list: data.result.skipped.join('、') }))
+    const skipped = data.result.skipped ?? []
+    if (skipped.length) {
+      // 覆盖会冲掉原队列，漏掉的任务要全部列出来，而且不能自己消失
+      notification.warning({
+        message: t('shellQueueImportSkippedTitle', { count: skipped.length }),
+        description: h('ul', skipped.map(item => h('li', item))),
+        duration: 0,
+      })
     }
   })
 }
