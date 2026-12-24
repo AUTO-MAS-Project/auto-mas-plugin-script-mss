@@ -150,6 +150,21 @@ async def test_built_panels_served_for_native_mount(monkeypatch, tmp_path):
         panel = messages["plugins"][NAME]["panel"]
         assert panel["project"] and panel["queue"] and panel["plan"]["TribulationStage"]
         assert panel["mss"]["planHint"]
+        plugin = messages["plugins"][NAME]
+        plan = plugin["plan"]["config"]["Info"]
+        for field in ("Name", "Mode", "RotateDays"):
+            assert plan[field]["label"] and plan[field]["tip"]
+        assert set(plan["Mode"]["options"]) == {"ALL", "Weekly", "Rotate"}
+        update = plugin["config"]["Update"]
+        for field in (
+            "PackageMode",
+            "AutoUpdateMode",
+            "Channel",
+            "Source",
+            "MirrorChyanCDK",
+            "ProxyAddress",
+        ):
+            assert update[field]["label"] and update[field]["tip"]
 
 
 @pytest.mark.asyncio

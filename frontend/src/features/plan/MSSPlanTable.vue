@@ -3,7 +3,7 @@ import type { PluginPanelChange, PluginPanelContext } from '@auto-mas/host'
 import { provideOperationFeedback } from '../../shared/operationFeedback'
 import { panelTranslator } from '../../shared/translatePanel'
 import { requestEditor } from '../../shared/requestEditor'
-import { requireSaved } from '../../shared/requireSaved'
+import { useRequireSaved } from '../../shared/requireSaved'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { ReloadOutlined } from '@ant-design/icons-vue'
 import { SectionCard } from '@auto-mas/ui'
@@ -13,6 +13,7 @@ import { difficultyLimit, fields, planGroups, type PlanContext, type PlanKey } f
 const props = defineProps<{ panel: PluginPanelContext }>()
 const { panel } = props
 const t = panelTranslator(panel)
+const requireSaved = useRequireSaved(t)
 const { disabled, error, report, working, run } = provideOperationFeedback(
   () => panel.locked.value || panel.busy.value,
   message => panel.notify('error', message)
