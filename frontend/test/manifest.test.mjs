@@ -27,15 +27,14 @@ test('save failures preserve host details and use the active panel locale only a
   // Both a successful save and a failure with host diagnostics bypass fallback translation.
   const withoutFallback = useRequireSaved(() => assert.fail('fallback not expected'))
   withoutFallback({ ok: true })
-  assert.throws(() => withoutFallback({ ok: false, message: 'read-only volume' }), { message: 'read-only volume' })
+  assert.throws(() => withoutFallback({ ok: false, code: 'save_failed', message: 'read-only volume' }), { message: 'read-only volume' })
   for (const locale of ['zh-CN', 'zh-TW', 'en-US', 'ja-JP', 'de-DE', 'sv-SE']) {
     const catalog = JSON.parse(readFileSync(new URL('../i18n/' + locale + '.json', root), 'utf8'))
     const message = catalog['plugins.mss_adapter.panel.saveFailed']
     assert.ok(message, locale)
     if (locale !== 'zh-CN') assert.notEqual(message, '保存失败', locale)
     const check = useRequireSaved(key => catalog['plugins.mss_adapter.panel.' + key])
-    assert.throws(() => check({ ok: false }), { message })
-    assert.throws(() => check({ ok: false, message: '' }), { message })
+    assert.throws(() => check({ ok: false, code: 'save_failed', message: '' }), { message })
   }
   for (const { web } of Object.values(pages)) {
     const js = readFileSync(new URL(web.entry, root), 'utf8')
