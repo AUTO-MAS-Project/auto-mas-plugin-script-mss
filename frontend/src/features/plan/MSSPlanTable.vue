@@ -67,9 +67,8 @@ onBeforeUnmount(() => stopReloadListener())
 
 function edit(group: string, patch: Partial<PlanKey>) {
   return run(async () => {
-    // 宿主支持计划槽对象，SDK 的保存类型目前只描述标量。
-    const change = { group, field: 'Key', value: { ...slotValue(group), ...patch } }
-    requireSaved(await panel.saveConfig([change as unknown as PluginPanelChange], 'commit'))
+    const change: PluginPanelChange = { group, field: 'Key', value: { ...slotValue(group), ...patch } }
+    requireSaved(await panel.saveConfig([change], 'commit'))
   })
 }
 
