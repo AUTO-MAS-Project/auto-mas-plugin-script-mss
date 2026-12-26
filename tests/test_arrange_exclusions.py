@@ -117,8 +117,8 @@ def arrange_plan(project, raw, *, activity_first=True, plan=False, active=True):
         task_ids=ids,
         task_options=options,
         task_snapshot=raw,
-        controller_name="Desktop",
-        resource_name="Default",
+        controller_name=interface.controller[0].name,
+        resource_name=interface.resource[0].name,
         script_hotkeys=None,
         rules=EMPTY_PLAN_RULES,
         client_version="5.10.0b4",
@@ -232,3 +232,125 @@ def test_activity_unknown_and_explicitly_disabled_priority_not_added(project):
         )
         assert ids == ["Daily", "Climb"]
         assert [t.name for t in run_plan.tasks] == ids
+
+
+# Official MaaStellaSora v1.13.0 (9300d09e), imported in this order:
+# assets/interface/tasks/climb_tower.json, climb_tower_neural.json,
+# climb_tower_vita.json. Normal and Vita share the documented newer-climb entry.
+NORMAL = "自动爬塔"
+NEURAL = "爬塔（神经网络）"
+VITA = "自动爬塔（维塔）"
+NEURAL_ENTRY = "星塔_神经网络_入口"
+DUP_NORMAL = f"{NORMAL}__MAS_DUP__test2"
+DUP_VITA = f"{VITA}__MAS_DUP__test2"
+COUNT_OPTION = "新版爬塔_爬塔次数"
+COUNT_FIELD = "爬塔次数"
+
+
+@pytest.fixture
+def official_climbs(project):
+    root, interface = project
+    data = interface.model_dump(mode="json")
+    data["resource"] = [{"name": "官服", "path": ["resource"]}]
+    data["task"] = [task for task in data["task"] if task["name"] != "Climb"]
+    data["task"].extend(
+        [
+            {"name": "Later", "entry": "Later"},
+            {
+                "name": NORMAL,
+                "entry": CLIMB_ENTRY,
+                "group": ["ascension"],
+                "option": [COUNT_OPTION],
+            },
+            {"name": NEURAL, "entry": NEURAL_ENTRY, "group": ["ascension"]},
+            {
+                "name": VITA,
+                "entry": CLIMB_ENTRY,
+                "resource": ["官服", "台服", "国际服", "日服"],
+                "group": ["ascension"],
+                "option": [COUNT_OPTION],
+            },
+        ]
+    )
+    data["option"][COUNT_OPTION] = {
+        "type": "input",
+        "inputs": [{"name": COUNT_FIELD, "pipeline_type": "int", "default": "1"}],
+        "pipeline_override": {
+            "星塔_循环用节点_agent": {"attach": {"loop_count": "{爬塔次数}"}}
+        },
+    }
+    return root, MaaFWInterface.model_validate(data)
+
+
+@pytest.mark.parametrize("climb", [NORMAL, VITA])
+def test_each_new_climb_moves_to_tail(official_climbs, climb):
+    raw = snapshot([climb, "Daily", "Later"])
+    _, _, ids, run_plan = arrange_plan(official_climbs, raw, activity_first=False)
+    assert ids == ["Daily", "Later", climb]
+    assert [t.name for t in run_plan.tasks] == ids
+
+
+def test_all_climb_copies_keep_relative_order_and_options(official_climbs):
+    order = [VITA, "Daily", NORMAL, DUP_VITA, NEURAL, "Later", DUP_NORMAL]
+    counts = {VITA: "2", NORMAL: "3", DUP_VITA: "4", DUP_NORMAL: "5"}
+    raw = snapshot(
+        order,
+        options={
+            task: {COUNT_OPTION: {COUNT_FIELD: count}} for task, count in counts.items()
+        },
+    )
+    _, _, ids, run_plan = arrange_plan(official_climbs, raw, activity_first=False)
+    assert ids == ["Daily", NEURAL, "Later", VITA, NORMAL, DUP_VITA, DUP_NORMAL]
+    assert [t.name for t in run_plan.tasks] == [
+        "Daily",
+        NEURAL,
+        "Later",
+        VITA,
+        NORMAL,
+        VITA,
+        NORMAL,
+    ]
+    assert [t.options[COUNT_OPTION][COUNT_FIELD] for t in run_plan.tasks[3:]] == [
+        "2",
+        "3",
+        "4",
+        "5",
+    ]
+
+
+@pytest.mark.parametrize("off_day", [False, True])
+def test_excluded_climb_copy_is_not_reintroduced(official_climbs, off_day):
+    raw = snapshot(
+        [DUP_VITA, "Daily", VITA, NORMAL],
+        **({"off_day": [DUP_VITA]} if off_day else {"disabled": [DUP_VITA]}),
+    )
+    expansion, _, ids, run_plan = arrange_plan(
+        official_climbs, raw, activity_first=False
+    )
+    assert expansion.excluded_task_ids == {DUP_VITA}
+    assert ids == ["Daily", VITA, NORMAL]
+    assert [t.name for t in run_plan.tasks] == ids
+
+
+@pytest.mark.parametrize(
+    "plan,activity_first", [(True, False), (False, True), (True, True)]
+)
+def test_insertions_use_first_new_climb_as_anchor(
+    official_climbs, plan, activity_first
+):
+    raw = snapshot(["Daily", VITA, "Later", NORMAL])
+    _, state, ids, run_plan = arrange_plan(
+        official_climbs, raw, plan=plan, activity_first=activity_first
+    )
+    if plan:
+        assert state.ids == ["Daily", "Tribulation", VITA, "Later", NORMAL]
+    added = (["Activity"] if activity_first else []) + (["Tribulation"] if plan else [])
+    assert ids == ["Daily", *added, "Later", VITA, NORMAL]
+    assert [t.name for t in run_plan.tasks] == ids
+
+
+def test_neural_entry_is_not_automatically_reordered(official_climbs):
+    raw = snapshot([NEURAL, "Daily", "Later"])
+    _, _, ids, run_plan = arrange_plan(official_climbs, raw, activity_first=False)
+    assert ids == [NEURAL, "Daily", "Later"]
+    assert [t.name for t in run_plan.tasks] == ids

@@ -51,7 +51,7 @@ class MSSArrangeState:
     options: dict[str, Any]
     activity: str | None
     tribulation: str | None
-    climb: str | None
+    climbs: frozenset[str]
     finished: bool
     """一个任务都没勾、也没选计划表：原样交回，后半段什么都不做。"""
     want_add: bool
@@ -73,6 +73,12 @@ def _name_reader(interface_model: MaaFWInterface) -> Callable[[str], str]:
         return resolve_task_instance_name(task_id, valid_names)
 
     return name_of
+
+
+def _climb_names(interface_model: MaaFWInterface) -> frozenset[str]:
+    return frozenset(
+        task.name for task in interface_model.task if task.entry == CLIMB_ENTRY
+    )
 
 
 def mss_arrange_head(
@@ -100,7 +106,7 @@ def mss_arrange_head(
 
     activity = task_name_for_entry(interface_model, ACTIVITY_ENTRY)
     tribulation = task_name_for_entry(interface_model, TRIBULATION_ENTRY)
-    climb = task_name_for_entry(interface_model, CLIMB_ENTRY)
+    climbs = _climb_names(interface_model)
 
     ## 一个任务都没勾、也没选计划表：手上没有任何可执行任务，交给引擎按原有语义报错。
     ## 选了计划表就不算空队列——下面 _apply_plan 会把悬赏试炼补上，和账号页那句
@@ -112,7 +118,7 @@ def mss_arrange_head(
             options=dict(options),
             activity=activity,
             tribulation=tribulation,
-            climb=climb,
+            climbs=climbs,
             finished=True,
             want_add=False,
             want_judge=False,
@@ -140,7 +146,7 @@ def mss_arrange_head(
         options=options,
         activity=activity,
         tribulation=tribulation,
-        climb=climb,
+        climbs=climbs,
         finished=False,
         want_add=want_add,
         want_judge=in_queue,
@@ -168,7 +174,7 @@ def mss_arrange_tail(
     options = state.options
     activity = state.activity
     tribulation = state.tribulation
-    climb = state.climb
+    climbs = state.climbs
 
     ## 补的位置与已在队列里时同一口径：悬赏试炼之前（先消耗干劲），没有悬赏试炼就在爬塔前。
     added = False
@@ -207,13 +213,14 @@ def mss_arrange_tail(
             else:
                 log(f"[MSS] 活动进行中，「{activity}」按队列顺序执行")
 
-    if climb is not None and any(name_of(i) == climb for i in ids):
-        reordered = [i for i in ids if name_of(i) != climb] + [
-            i for i in ids if name_of(i) == climb
-        ]
-        if reordered != ids:
-            ids = reordered
-            log(f"[MSS] 「{climb}」已挪到队尾")
+    climb_ids = [i for i in ids if name_of(i) in climbs]
+    reordered = [i for i in ids if name_of(i) not in climbs] + climb_ids
+    if reordered != ids:
+        ids = reordered
+        names = "、".join(
+            f"「{name}」" for name in dict.fromkeys(map(name_of, climb_ids))
+        )
+        log(f"[MSS] {names}已挪到队尾")
 
     return ids, options
 
@@ -301,9 +308,9 @@ def _insert_before_climb(
 ) -> list[str]:
     """把 ``task`` 插在爬塔之前（爬塔是那个会被挪到队尾的任务）；没有爬塔就追加到末尾。"""
 
-    climb = task_name_for_entry(interface_model, CLIMB_ENTRY)
+    climbs = _climb_names(interface_model)
     index = next(
-        (n for n, i in enumerate(ids) if climb is not None and name_of(i) == climb),
+        (n for n, i in enumerate(ids) if name_of(i) in climbs),
         len(ids),
     )
     return [*ids[:index], task, *ids[index:]]
