@@ -96,7 +96,7 @@ def mss_arrange_head(
     options = dict(task_options)
     ## 自动编排不补回引擎判定本轮不跑的实例（红灯、今天不在运行日），
     ## 也不因为它们去套计划表
-    skipped_ids = excluded_ids
+    skipped_names = {name_of(task_id) for task_id in excluded_ids}
 
     activity = task_name_for_entry(interface_model, ACTIVITY_ENTRY)
     tribulation = task_name_for_entry(interface_model, TRIBULATION_ENTRY)
@@ -119,7 +119,7 @@ def mss_arrange_head(
         )
 
     if plan_key is not None and (
-        tribulation not in skipped_ids
+        tribulation not in skipped_names
         or any(name_of(task_id) == tribulation for task_id in ids)
     ):
         ids, options = _apply_plan(
@@ -131,7 +131,7 @@ def mss_arrange_head(
     in_queue = activity is not None and any(name_of(i) == activity for i in ids)
     want_add = (
         activity is not None
-        and activity not in skipped_ids
+        and activity not in skipped_names
         and not in_queue
         and if_activity_first is not False
     )
