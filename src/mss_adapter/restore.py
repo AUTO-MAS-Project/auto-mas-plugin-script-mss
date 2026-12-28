@@ -64,7 +64,7 @@ async def _restore(ctx: RestoreContext, timestamp: str):
     if overlay is None:
         raise ValueError("备份缺少 MSS 账号快照")
     await asyncio.to_thread(
-        archive_mas_backup, ctx.script_id, ctx.user_id, _user_overlay(ctx)
+        archive_mas_backup, ctx.script_id, ctx.user_id, _user_overlay(ctx), force=True
     )
     await ctx.config.update_user(ctx.script_id, ctx.user_id, group_overlay(overlay))
 
