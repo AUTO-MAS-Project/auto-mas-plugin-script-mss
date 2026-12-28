@@ -162,7 +162,9 @@ from maafw_interface.runner.plan_transforms import (
 )
 from maafw_interface.runner.resource_failure import describe_resource_failure
 from maafw_interface.runner.run_events import (
+    CATEGORY_RUN_TIMEOUT,
     CATEGORY_SIGNAL,
+    OUTCOME_SUCCEEDED,
     STAGE_CLIENT,
     STAGE_PRETASK,
 )
@@ -507,9 +509,24 @@ class MSSAccountRun(AccountWorker):
                 verdict = judge_attempt(exc)
                 message = str(verdict.message)
                 self._append_log(message, warning=True)
+                # worker 硬超时不回 MaaFWRunResult，已收到的正常任务结束记录仍能确认完成。
+                # 项目 StopTask 也可能记为 succeeded，但未必进入 completedTasks。
+                completed: list[str] = []
+                if verdict.category == CATEGORY_RUN_TIMEOUT:
+                    attempt = self._ledger.recorder.current
+                    if attempt is not None:
+                        completed = [
+                            task.name
+                            for task in attempt.tasks
+                            if task.endedAt is not None
+                            and task.outcome == OUTCOME_SUCCEEDED
+                            and task.category is None
+                            and task.counted
+                        ]
+                    await self._mark_period_tasks_completed(completed)
                 self._record_attempt(
                     index + 1,
-                    [],
+                    format_completed_task_labels(self.run_plan, completed),
                     message,
                     user_message=verdict.user_message,
                     category=verdict.category,
@@ -524,6 +541,11 @@ class MSSAccountRun(AccountWorker):
                 await self.send_notice(level="error", message=message)
                 if not verdict.retry:
                     break
+                if completed:
+                    await self._refresh_plan(completed)
+                    if self.run_plan is not None and not self.run_plan.tasks:
+                        # 没有剩余任务也不能把硬超时报成成功。
+                        break
                 previous_failure = message
                 if verdict.restart_client:
                     (
