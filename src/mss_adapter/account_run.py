@@ -513,16 +513,7 @@ class MSSAccountRun(AccountWorker):
                 # 项目 StopTask 也可能记为 succeeded，但未必进入 completedTasks。
                 completed: list[str] = []
                 if verdict.category == CATEGORY_RUN_TIMEOUT:
-                    attempt = self._ledger.recorder.current
-                    if attempt is not None:
-                        completed = [
-                            task.name
-                            for task in attempt.tasks
-                            if task.endedAt is not None
-                            and task.outcome == OUTCOME_SUCCEEDED
-                            and task.category is None
-                            and task.counted
-                        ]
+                    completed = self._confirmed_completed_tasks()
                     await self._mark_period_tasks_completed(completed)
                 self._record_attempt(
                     index + 1,
@@ -670,6 +661,12 @@ class MSSAccountRun(AccountWorker):
                 await self._save_user_history()
                 await self._push_user_statistics()
             return
+
+        attempt = self._ledger.recorder.current
+        if self.stopped_manually and attempt is not None and attempt.endedAt is None:
+            # 手动取消会等待 worker 停止并收齐事件，但没有返回 MaaFWRunResult。
+            # 在受保护的收尾中保存已确认完成的周期任务，不要重跑。
+            await self._mark_period_tasks_completed(self._confirmed_completed_tasks())
 
         if self.run_complete:
             # 当天第一次成功才扣剩余天数（-1 不限不扣），代理次数加 1；逐条写、逐条提交
@@ -1231,6 +1228,19 @@ class MSSAccountRun(AccountWorker):
         return parse_period_records(
             load_json_dict(config_view.period_records_raw(self.cur_user_config))
         )
+
+    def _confirmed_completed_tasks(self) -> list[str]:
+        attempt = self._ledger.recorder.current
+        if attempt is None:
+            return []
+        return [
+            task.name
+            for task in attempt.tasks
+            if task.endedAt is not None
+            and task.outcome == OUTCOME_SUCCEEDED
+            and task.category is None
+            and task.counted
+        ]
 
     async def _mark_period_tasks_completed(self, completed_tasks: list[str]) -> None:
         if not completed_tasks:
