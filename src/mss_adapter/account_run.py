@@ -1634,9 +1634,18 @@ class MSSAccountRun(AccountWorker):
         )
 
     def proxy_report_line(self) -> str | None:
-        """托管级「代理结果」里本账号的那一行；运行前检查没过、也没记日志的返回 None。"""
+        """托管级「代理结果」里本账号的那一行。"""
 
         if self.check_result != "Pass" and self.cur_user_log is None:
+            # 预检已给出原因却没有尝试日志时，宿主的 user.result 只会显示「未开始运行」。
+            # 直接用于汇总，不新增运行日志；项目更新日志仍交给后续实际执行的账号。
+            if (
+                self.check_result != "-"
+                and self.cur_user_item.status in ("跳过", "异常")
+                and not self.cur_user_item.log_record
+                and not self.stopped_manually
+            ):
+                return self.check_result
             return None
         return self._report_result(short=True)
 
