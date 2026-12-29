@@ -13,6 +13,8 @@ from maafw_interface.host.backup_archive import (
 )
 from test_ui import mount_frontend
 
+from mss_adapter.config_view import overlay_values
+
 
 async def _new_account(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
@@ -35,11 +37,11 @@ def _contents(root):
     }
 
 
-async def _seed(script_id, user_id, user, number=10):
+async def _seed(script_id, user_id, user, number=10, *, overlay=overlay_values):
     times = []
     for index in range(number):
         await _notes(script_id, user_id, f"synthetic-history-{index}")
-        path = archive_mas_backup(script_id, user_id, read_overlay_values(user))
+        path = archive_mas_backup(script_id, user_id, overlay(user))
         assert path is not None
         times.append(path.name)
     return times
@@ -157,3 +159,36 @@ async def test_manual_restore_only_touches_selected_account(monkeypatch, tmp_pat
     assert user.info.notes == "synthetic-history-0"
     assert other.info.notes == other_notes
     assert _contents(other_root) == other_before
+
+
+@pytest.mark.asyncio
+async def test_legacy_history_preserves_new_format_preimage(monkeypatch, tmp_path):
+    script_id, user_id, user = await _new_account(monkeypatch, tmp_path)
+    times = await _seed(script_id, user_id, user, overlay=read_overlay_values)
+    root = mas_backup_root(script_id, user_id)
+    before = _contents(root)
+    await _notes(script_id, user_id, "synthetic-history-4")
+    await Config.update_user(script_id, user_id, {"info": {"if_activity_first": False}})
+    preimage = overlay_values(user)
+
+    # A legacy copy with the same old fields is not a full recovery snapshot:
+    # its missing plan and activity fields cannot restore the current state.
+    await Config.restore_config_backup(script_id, user_id, times[0], "mas")
+    assert user.info.notes == "synthetic-history-0"
+    assert user.info.if_activity_first is False
+    after = _contents(root)
+    assert {key: after.get(key) for key in before} == before
+    assert len(archive.list_times(root)) == 11
+    assert (
+        sum(
+            restore_mas_backup(script_id, user_id, ts) == preimage
+            for ts in archive.list_times(root)
+        )
+        == 1
+    )
+
+    # The now-existing full preimage does deduplicate on the next identical
+    # explicit restore, without pruning the original legacy history.
+    await _notes(script_id, user_id, "synthetic-history-4")
+    await Config.restore_config_backup(script_id, user_id, times[0], "mas")
+    assert _contents(root) == after

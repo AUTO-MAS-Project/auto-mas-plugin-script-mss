@@ -276,7 +276,10 @@ def proxy_times_used_up(user: Any, script: Any, today: str) -> bool:
 def overlay_values(user: Any) -> dict:
     """账号 MAS 字段侧车的值（运行前归档用）。"""
 
-    return read_overlay_values(user)
+    return read_overlay_values(user) | {
+        "PlanMode": str(user.info.plan_mode),
+        "IfActivityFirst": user.info.if_activity_first,
+    }
 
 
 def plan_slot(user: Any, log: Callable[[str], None]) -> dict[str, Any] | None:
