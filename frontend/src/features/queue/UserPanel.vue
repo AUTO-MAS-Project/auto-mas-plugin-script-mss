@@ -28,6 +28,7 @@ import { provideOptionDrafts } from './optionDrafts'
 import { provideMaaFWAssets, queuePanelKey } from './queuePanel'
 import { useAddTaskMenu } from './useAddTaskMenu'
 import { useQueueTemplates } from './useQueueTemplates'
+import { createPlanBindingWrites, type PlanBinding } from './planBindingWrites'
 import { isMaaFWTaskActiveFor } from './maafwHiddenTasks'
 import { findMaaFWCheckboxCountViolations, isMaaFWOptionActiveFor } from './maafwOptionValues'
 import { maafwMissingTaskName } from './maafwTaskChanges'
@@ -52,11 +53,6 @@ import {
   type MaaFWTaskSnapshot,
 } from '../../shared/types'
 
-type PlanBinding = {
-  planMode: string
-  plans: { label: string; value: string }[]
-}
-
 type Context = PlanBinding & {
   controller: string
   resource: string
@@ -75,10 +71,17 @@ const { disabled, working, run, report } = provideOperationFeedback(
   { lockWhileWorking: false }
 )
 
+const context = shallowRef<Context>()
+const planBindingWrites = createPlanBindingWrites(context, value =>
+  requestEditor<PlanBinding>(panel, 'PUT', '/flavor', { planMode: value })
+)
+onBeforeUnmount(planBindingWrites.dispose)
+
 const optionDrafts = provideOptionDrafts()
 panel.registerBeforeLeave?.(async ({ confirm }) => {
   // 锁定或忙时存不了也弹不了确认，照常放行，别把用户关在页面里
   if (panel.locked.value || panel.busy.value) return true
+  await planBindingWrites.settled()
   if (await optionDrafts.flush()) return true
   const { confirmed } = await confirm({
     title: t('unsavedTitle'),
@@ -90,7 +93,6 @@ panel.registerBeforeLeave?.(async ({ confirm }) => {
   return confirmed
 })
 
-const context = shallowRef<Context>()
 const loadingContext = ref(true)
 const preview = computed(() => context.value?.preview ?? null)
 provide(queuePanelKey, panel)
@@ -136,13 +138,8 @@ const activityFirst = computed(() => {
 })
 
 function savePlanMode(value: string) {
-  return run(async () => {
-    // 绑定时校验计划仍存在，避免引用归一把过期选项写成「固定」。
-    const { planMode, plans } = await requestEditor<PlanBinding>(panel, 'PUT', '/flavor', {
-      planMode: value,
-    })
-    if (context.value) context.value = { ...context.value, planMode, plans }
-  })
+  // Keep backend existence validation, but send choices in their click order.
+  return run(() => planBindingWrites.save(value))
 }
 
 function saveActivityFirst(value: boolean) {
@@ -339,9 +336,14 @@ let contextRequest = 0
 async function reload() {
   const currentRequest = ++contextRequest
   const revision = panel.configRevision.value
+  const planRevision = planBindingWrites.readRevision()
+  const isCurrent = () => currentRequest === contextRequest && revision === panel.configRevision.value
   const next = await requestEditor<Context>(panel, 'GET')
-  if (currentRequest === contextRequest && revision === panel.configRevision.value) {
-    context.value = next
+  if (isCurrent() && planBindingWrites.applyRead(next, planRevision)) {
+    await planBindingWrites.reconcile(
+      () => requestEditor<PlanBinding>(panel, 'GET', '/flavor'),
+      isCurrent,
+    )
   }
 }
 
