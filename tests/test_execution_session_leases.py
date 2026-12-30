@@ -3,7 +3,11 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from app.execution_session.remote_runner import RemoteL3Runner
+from remote_account_support import host_accounts
 from test_account_handoff import accounts, prepare
+
+from mss_adapter.config import MSSUserConfig
 
 
 @pytest.mark.parametrize("mounted", [False, True])
@@ -35,17 +39,23 @@ async def test_account_lease_reaches_worker_and_history(monkeypatch, fail):
     users = await accounts()
     run, acquire, observed = await prepare(monkeypatch, users)
     run.script_config.users = run.script_config.UserData = {}
+    host = RemoteL3Runner(run.script_info, SimpleNamespace(users=users, _lock_x=None))
     active = []
 
     @asynccontextmanager
     async def lease(item):
         assert not active
-        active.append(item)
-        try:
-            yield users.get(item.user_id)
-        finally:
-            assert not users.get(item.user_id).is_locked
-            active.clear()
+        owner = users.get(item.user_id)
+        assert not owner.is_locked
+        async with open_account(item) as entry:
+            assert owner.is_locked and entry.uid == owner.uid
+            active.append(item)
+            try:
+                yield entry
+            finally:
+                assert owner.is_locked
+                active.clear()
+        assert not owner.is_locked
 
     run.account_scope = lease
 
@@ -60,7 +70,8 @@ async def test_account_lease_reaches_worker_and_history(monkeypatch, fail):
     run.history = SimpleNamespace(save_user_history=AsyncMock(side_effect=saved))
     if fail:
         acquire.side_effect = RuntimeError("resource unavailable")
-    await run.main_task()
+    async with host_accounts(host, MSSUserConfig, monkeypatch) as open_account:
+        await run.main_task()
     assert observed == ([] if fail else ["A", "B", "C"])
     assert not active and run._account_snapshot is None
     assert run.history.save_user_history.await_count == (3 if fail else 0)
