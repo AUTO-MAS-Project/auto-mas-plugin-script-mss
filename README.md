@@ -17,7 +17,7 @@
 </p>
 
 <!-- maintainers:start -->
-**主要负责人**　[@qiyinxi](https://github.com/qiyinxi)
+**主要负责人**　[@beichen24a1](https://github.com/beichen24a1)
 <!-- maintainers:end -->
 
 ## 功能介绍
