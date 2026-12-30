@@ -67,7 +67,7 @@ async def prepare(monkeypatch, users):
     observed = []
 
     async def spawn(worker):
-        assert worker.user_config.is_locked
+        assert users.get(worker.user_info.user_id).is_locked
         assert worker.cur_user_item is worker.user_info
         assert worker.cur_user_config is worker.user_config
         observed.append(worker.user_info.name)

@@ -128,13 +128,52 @@ async def test_partial_update_changes_one_field(monkeypatch, tmp_path):
 
 @pytest.mark.asyncio
 async def test_run_can_deduct_remaining_days(monkeypatch, tmp_path):
-    # SDK dev6 之后的宿主才限制任务能写哪些账号字段
-    task_fields = pytest.importorskip("app.config.task_fields")
-    _, script, _, user, _ = await _released_account(monkeypatch, tmp_path)
-    with task_fields._task_writes(script, accounts=script.users):
-        user.info.remained_day = 4
-        await user.commit()
-    assert user.info.remained_day == 4
+    from unittest.mock import AsyncMock
+
+    from app.config import ConfigCollection, config_manager
+    from app.models.task import TaskMode
+    from app.task.script_expander import ScriptExpander
+    from app.utils import io as config_io
+    from test_account_handoff import prepare
+
+    from mss_adapter.config import MSSConfig
+
+    store = tmp_path / "scripts.yaml"
+    scripts = ConfigCollection.build([MSSConfig], file=store)
+    await scripts.activate()
+    sid = scripts.add(MSSConfig)
+    await scripts.commit()
+    script = scripts[sid]
+    uid = script.users.add(
+        MSSUserConfig, payload={"info": {"enabled": True, "remained_day": 5}}
+    )
+    await script.users.commit()
+    for count in (1, 2):
+        run, _, _ = await prepare(monkeypatch, script.users)
+        run.script_config = script
+
+        async def succeed(worker):
+            assert worker.user_config.is_locked
+            worker.check_result = "Pass"
+            worker.run_complete = True
+            worker._save_user_history = AsyncMock()
+            worker._send_success_notify = AsyncMock()
+            worker._push_user_statistics = AsyncMock()
+            try:
+                await worker._settle_user()
+            finally:
+                worker._history_temp.cleanup()
+
+        run.spawn = succeed
+        assert run.task_info.mode == TaskMode.AUTO_PROXY
+        manager = ScriptExpander(run.task_info, SimpleNamespace(manager_factories={}))
+        await manager._run_plugin(run)
+        assert run.error is None
+        await config_manager.flush()
+        row = config_io.read_dict_file(store)["data"][str(sid)]["users"]["data"][
+            str(uid)
+        ]
+        assert (row["info"]["remained_day"], row["Data"]["ProxyTimes"]) == (4, count)
 
 
 @pytest.mark.asyncio
