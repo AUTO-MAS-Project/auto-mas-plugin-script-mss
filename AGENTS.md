@@ -117,6 +117,8 @@ dev 时，凡是改了 `app/task/MaaFW/tools/embedded/runner_task.py` 的，要�
 普通数据的叶子，三个专项的流程都调）；不是就写进本目录自己的流程（第 11 步之前，回退本体 `flavor.py` 要不要同步
 按回退时要不要有这个行为定），`app/task/MaaFW/` 里不出现 MSS 逻辑。
 
-## 更新日志
+## 提交约定
 
 改动 `src/mss_adapter/` / `frontend/src/` 的普通 PR 必须新增一个[更新日志碎片](changelog.d/README.md)；仅当源码变动不影响用户时可由维护者标记 `skip-changelog`。普通 PR 不改版本号、根 `CHANGELOG.md` 或已有碎片；发版 PR 由维护者标记 `release`，收集已合入目标分支的碎片。
+
+使用 AI 参与时按 [PR 模板的「AI 使用情况」](.github/pull_request_template.md#ai-使用情况)填写；没有使用时可删该节。
