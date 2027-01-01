@@ -130,7 +130,7 @@
   "plugins.mss_adapter.panel.Off": "Av",
   "plugins.mss_adapter.panel.WaitTime": "Väntetid (sekunder)",
   "plugins.mss_adapter.panel.ProxyTimesLimit": "Körningar per dag för kontot (0 = obegränsat)",
-  "plugins.mss_adapter.panel.RunTimesLimit": "Högsta antal nya försök",
+  "plugins.mss_adapter.panel.RunTimesLimit": "Försök per konto (inklusive första försöket)",
   "plugins.mss_adapter.panel.RunTimeLimit": "Tidsgräns per körning (minuter)",
   "plugins.mss_adapter.panel.failure_replay_enabled": "OBS-repris vid fel",
   "plugins.mss_adapter.panel.failureReplayHint": "Spara en OBS-repris om kontots uppgift till slut misslyckas.",
