@@ -130,7 +130,7 @@
   "plugins.mss_adapter.panel.Off": "關閉",
   "plugins.mss_adapter.panel.WaitTime": "等待時間（秒）",
   "plugins.mss_adapter.panel.ProxyTimesLimit": "帳號單日代理次數上限（0 表示不限）",
-  "plugins.mss_adapter.panel.RunTimesLimit": "代理重試次數限制",
+  "plugins.mss_adapter.panel.RunTimesLimit": "帳號嘗試次數上限（含首次）",
   "plugins.mss_adapter.panel.RunTimeLimit": "單次執行時間限制（分鐘）",
   "plugins.mss_adapter.panel.failure_replay_enabled": "OBS 失敗回放",
   "plugins.mss_adapter.panel.failureReplayHint": "帳號任務最終失敗時，透過 OBS 儲存回放。",

@@ -130,7 +130,7 @@
   "plugins.mss_adapter.panel.Off": "Off",
   "plugins.mss_adapter.panel.WaitTime": "Wait time (s)",
   "plugins.mss_adapter.panel.ProxyTimesLimit": "Runs per day for this account (0 = unlimited)",
-  "plugins.mss_adapter.panel.RunTimesLimit": "Retry limit",
+  "plugins.mss_adapter.panel.RunTimesLimit": "Attempts per account (including first run)",
   "plugins.mss_adapter.panel.RunTimeLimit": "Single-run time limit (minutes)",
   "plugins.mss_adapter.panel.failure_replay_enabled": "OBS failure replay",
   "plugins.mss_adapter.panel.failureReplayHint": "Save an OBS replay if the account task ultimately fails.",

@@ -130,7 +130,7 @@
   "plugins.mss_adapter.panel.Off": "Aus",
   "plugins.mss_adapter.panel.WaitTime": "Wartezeit (Sekunden)",
   "plugins.mss_adapter.panel.ProxyTimesLimit": "Läufe pro Tag für dieses Konto (0 = unbegrenzt)",
-  "plugins.mss_adapter.panel.RunTimesLimit": "Maximale Wiederholungen",
+  "plugins.mss_adapter.panel.RunTimesLimit": "Versuche pro Konto (inkl. Erstversuch)",
   "plugins.mss_adapter.panel.RunTimeLimit": "Zeitlimit pro Lauf (Minuten)",
   "plugins.mss_adapter.panel.failure_replay_enabled": "OBS-Wiederholung bei Fehlern",
   "plugins.mss_adapter.panel.failureReplayHint": "Bei endgültigem Fehlschlag der Kontoaufgabe eine OBS-Wiederholung speichern.",

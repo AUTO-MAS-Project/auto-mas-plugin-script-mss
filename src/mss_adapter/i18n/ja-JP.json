@@ -130,7 +130,7 @@
   "plugins.mss_adapter.panel.Off": "オフ",
   "plugins.mss_adapter.panel.WaitTime": "待機時間（秒）",
   "plugins.mss_adapter.panel.ProxyTimesLimit": "このアカウントの 1 日の代行回数の上限（0 で無制限）",
-  "plugins.mss_adapter.panel.RunTimesLimit": "代行のリトライ上限",
+  "plugins.mss_adapter.panel.RunTimesLimit": "アカウントごとの試行上限（初回を含む）",
   "plugins.mss_adapter.panel.RunTimeLimit": "1 回の実行時間の上限（分）",
   "plugins.mss_adapter.panel.failure_replay_enabled": "失敗時の OBS リプレイ",
   "plugins.mss_adapter.panel.failureReplayHint": "アカウントのタスクが最終的に失敗した場合に OBS リプレイを保存します。",
