@@ -119,37 +119,57 @@ export function useScriptPage(panel: PluginPanelContext) {
     if (next === storedText('Info', 'Controller')) return
     const options = resourcesFor(next)
     const kept = options.some(item => item.name === storedText('Info', 'Resource'))
+    const fallback = options[0]?.name ?? ''
+    const intent =
+      !kept && fallback !== (resource.value?.name ?? '') ? invalidatePackageSync() : undefined
     return run(async () => {
       await save([
         ...changed('Info', 'Controller', next),
-        ...(kept ? [] : changed('Info', 'Resource', options[0]?.name ?? '')),
+        ...(kept ? [] : changed('Info', 'Resource', fallback)),
       ])
-      if (!kept) await syncPackageName(true)
+      if (!kept) await syncPackageName(true, intent)
     })
   }
 
   function changeResource(value: unknown) {
     const next = String(value ?? '') || (resources.value[0]?.name ?? '')
+    const intent = next !== (resource.value?.name ?? '') ? invalidatePackageSync() : undefined
     return run(async () => {
       await save(changed('Info', 'Resource', next))
-      await syncPackageName(true)
+      await syncPackageName(true, intent)
     })
+  }
+
+  let packageSyncRequest = 0
+  function invalidatePackageSync() {
+    // 资源或包名的提交可能还在宿主保存队列里，此时就要作废早先的推断。
+    return ++packageSyncRequest
   }
 
   /**
    * 游戏包名按所选资源推断，推得出就直接填上。读到项目时只补空的；换资源时覆盖——包名本来就跟
    * 服务器走（官服 / B 服不是一个包）。推不出或有多个候选就不动。
    */
-  async function syncPackageName(overwrite: boolean) {
+  async function syncPackageName(overwrite: boolean, intent?: number) {
+    if (intent !== undefined && intent !== packageSyncRequest) return
     const name = resource.value?.name
-    if (!name || (!overwrite && storedText('Game', 'PackageName'))) return
+    const previousPackage = storedText('Game', 'PackageName')
+    if (!name || (!overwrite && previousPackage)) return
+    const request = intent ?? invalidatePackageSync()
     const resolved = await requestEditor<{ package: string | null }>(
       panel,
       'POST',
       '/game-package',
       { resource: name }
     ).catch(() => null)
-    if (resolved?.package) await save(changed('Game', 'PackageName', resolved.package))
+    if (
+      resolved?.package &&
+      request === packageSyncRequest &&
+      resource.value?.name === name &&
+      storedText('Game', 'PackageName') === previousPackage
+    ) {
+      await save(changed('Game', 'PackageName', resolved.package))
+    }
   }
 
   // ---- 项目名：托管名还是默认名、空、或上次自动起的项目名时跟着改，用户自己起的不动 ----
@@ -281,6 +301,7 @@ export function useScriptPage(panel: PluginPanelContext) {
     resource,
     changeController,
     changeResource,
+    invalidatePackageSync,
     env,
     rebuildEnv,
     project,

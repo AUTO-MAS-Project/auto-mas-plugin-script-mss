@@ -25,6 +25,7 @@ const {
   resource,
   changeController,
   changeResource,
+  invalidatePackageSync,
 } = page
 
 const selectDisabled = computed(() => disabled.value || loading.value || !preview.value)
@@ -148,8 +149,11 @@ const unityResolutions = computed(() => [
               :panel="panel"
               group="Game"
               field="PackageName"
+              preserve-text-draft
               :hint="t('mfwGamePackageNamePassed')"
               :placeholder="t('mfwGamePackageNamePlaceholder')"
+              @commit="invalidatePackageSync"
+              @edit="invalidatePackageSync"
             />
           </a-col>
           <a-col v-bind="col('waitTime')">
