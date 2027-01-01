@@ -329,3 +329,147 @@ test('引导末步：导入后留在本页，建成的从列表去掉，没建�
   assert.equal(shell.working.value, false)
   unmount()
 })
+
+test('a late package inference cannot overwrite a newer resource', async () => {
+  let release
+  const { page, values, saved, calls, unmount } = mount({
+    routes: {
+      'POST /game-package': ({ resource }) =>
+        resource === 'bili'
+          ? new Promise(resolve => { release = resolve })
+          : { package: 'com.' + resource },
+    },
+  })
+  try {
+    await settle(() => page.env.ready.value && values.Game.PackageName === 'com.official')
+    const first = page.changeResource('bili')
+    await settle(() => typeof release === 'function')
+    await page.changeResource('official')
+    release({ package: 'com.bili' })
+    await first
+    assert.equal(values.Info.Resource, 'official')
+    assert.equal(values.Game.PackageName, 'com.official')
+    assert.equal(saved.flat().filter(x => x === 'Game.PackageName=com.bili').length, 0)
+    assert.equal(calls.filter(x => x === 'POST /game-package').length, 3)
+  } finally {
+    unmount()
+  }
+})
+
+test('a manual package commit invalidates inference even before its save is acknowledged', async () => {
+  let release
+  const { page, panel, values, saved, unmount } = mount({
+    routes: {
+      'POST /game-package': ({ resource }) =>
+        resource === 'bili'
+          ? new Promise(resolve => { release = resolve })
+          : { package: 'com.' + resource },
+    },
+  })
+  try {
+    await settle(() => page.env.ready.value && values.Game.PackageName === 'com.official')
+    const pending = page.changeResource('bili')
+    await settle(() => typeof release === 'function')
+    page.invalidatePackageSync()
+    release({ package: 'com.bili' })
+    await pending
+    assert.equal(values.Game.PackageName, 'com.official')
+    assert.equal(saved.flat().filter(x => x === 'Game.PackageName=com.bili').length, 0)
+    await panel.saveConfig([{ group: 'Game', field: 'PackageName', value: 'com.manual' }])
+    assert.equal(values.Game.PackageName, 'com.manual')
+    await page.changeResource('official')
+    assert.equal(values.Game.PackageName, 'com.official')
+  } finally {
+    unmount()
+  }
+})
+
+test('a new resource intent owns package inference before its save starts', async () => {
+  let releaseInference
+  let releaseSave
+  const { page, panel, values, saved, unmount } = mount({
+    routes: {
+      'POST /game-package': ({ resource }) =>
+        resource === 'bili'
+          ? new Promise(resolve => { releaseInference = resolve })
+          : { package: 'com.' + resource },
+    },
+  })
+  try {
+    await settle(() => page.env.ready.value && values.Game.PackageName === 'com.official')
+    const oldRequest = page.changeResource('bili')
+    await settle(() => typeof releaseInference === 'function')
+    const write = panel.saveConfig
+    panel.saveConfig = async changes => {
+      if (changes.some(x => x.field === 'Resource' && x.value === 'official')) {
+        await new Promise(resolve => { releaseSave = resolve })
+      }
+      return write(changes)
+    }
+    const next = page.changeResource('official')
+    await settle(() => typeof releaseSave === 'function')
+    assert.equal(values.Info.Resource, 'bili')
+    releaseInference({ package: 'com.bili' })
+    await oldRequest
+    assert.equal(saved.flat().filter(x => x === 'Game.PackageName=com.bili').length, 0)
+    releaseSave()
+    await next
+    assert.equal(values.Info.Resource, 'official')
+    assert.equal(values.Game.PackageName, 'com.official')
+  } finally {
+    unmount()
+  }
+})
+
+test('an older queued resource save cannot start inference after a later manual commit', async () => {
+  let releaseSave
+  const { page, panel, values, calls, unmount } = mount()
+  try {
+    await settle(() => page.env.ready.value && values.Game.PackageName === 'com.official')
+    const write = panel.saveConfig
+    panel.saveConfig = async changes => {
+      if (changes.some(x => x.field === 'Resource' && x.value === 'bili')) {
+        await new Promise(resolve => { releaseSave = resolve })
+      }
+      return write(changes)
+    }
+    const pending = page.changeResource('bili')
+    await settle(() => typeof releaseSave === 'function')
+    page.invalidatePackageSync()
+    await write([{ group: 'Game', field: 'PackageName', value: 'com.manual' }])
+    releaseSave()
+    await pending
+    assert.equal(values.Info.Resource, 'bili')
+    assert.equal(values.Game.PackageName, 'com.manual')
+    assert.equal(calls.filter(x => x === 'POST /game-package').length, 1)
+  } finally {
+    unmount()
+  }
+})
+
+test('returning to a resource does not revive its earlier lookup', async () => {
+  let release
+  let biliCalls = 0
+  const { page, values, saved, unmount } = mount({
+    routes: {
+      'POST /game-package': ({ resource }) =>
+        resource === 'bili' && ++biliCalls === 1
+          ? new Promise(resolve => { release = resolve })
+          : { package: 'com.' + resource },
+    },
+  })
+  try {
+    await settle(() => page.env.ready.value && values.Game.PackageName === 'com.official')
+    const first = page.changeResource('bili')
+    await settle(() => typeof release === 'function')
+    await page.changeResource('official')
+    await page.changeResource('bili')
+    release({ package: 'com.old.bili' })
+    await first
+    assert.equal(values.Info.Resource, 'bili')
+    assert.equal(values.Game.PackageName, 'com.bili')
+    assert.equal(saved.flat().filter(x => x === 'Game.PackageName=com.old.bili').length, 0)
+  } finally {
+    unmount()
+  }
+})

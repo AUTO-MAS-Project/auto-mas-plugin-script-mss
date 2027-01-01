@@ -22,9 +22,12 @@ const props = defineProps<{
   hint?: string
   disabled?: boolean
   placeholder?: string
+  preserveTextDraft?: boolean
   min?: number
   max?: number
 }>()
+
+const emit = defineEmits<{ commit: []; edit: [] }>()
 
 const t = panelTranslator(props.panel)
 const requireSaved = useRequireSaved(t)
@@ -40,17 +43,35 @@ const selected = computed(
 )
 const fieldError = computed(() => props.panel.fieldErrors.value[`${props.group}.${props.field}`])
 const textDraft = ref(String(currentValue.value ?? ''))
+const textEdited = ref(false)
 const numberDraft = ref<number | null>(
   typeof currentValue.value === 'number' ? currentValue.value : null
 )
 
 watch(currentValue, next => {
-  textDraft.value = String(next ?? '')
+  const text = String(next ?? '')
+  if (!textEdited.value || textDraft.value === text) {
+    textDraft.value = text
+    textEdited.value = false
+  }
   numberDraft.value = typeof next === 'number' ? next : null
 })
 
+function updateText(value: string) {
+  if (value === textDraft.value) return
+  textDraft.value = value
+  textEdited.value = Boolean(props.preserveTextDraft && value !== String(currentValue.value ?? ''))
+  emit('edit')
+}
+
+function commitText() {
+  textEdited.value = false
+  return save(textDraft.value)
+}
+
 function save(value: PluginPanelValue) {
   if (value === currentValue.value) return
+  emit('commit')
   const { panel, group, field } = props
   return run(async () => requireSaved(await panel.saveConfig([{ group, field, value }], 'commit')))
 }
@@ -113,13 +134,14 @@ function commitNumber() {
 
     <a-input
       v-else
-      v-model:value="textDraft"
+      :value="textDraft"
       size="large"
       :disabled="disabled"
       :placeholder="placeholder"
       allow-clear
-      @blur="save(textDraft)"
-      @press-enter="save(textDraft)"
+      @update:value="updateText"
+      @blur="commitText"
+      @press-enter="commitText"
     />
   </a-form-item>
 </template>
